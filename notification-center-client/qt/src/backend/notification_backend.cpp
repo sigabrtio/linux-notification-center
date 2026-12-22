@@ -26,6 +26,7 @@
 #include "notification_center_client/socket_path.hpp"
 #include "notification_center_config.h"
 #include "backend/click_target.hpp"
+#include "backend/markup.hpp"
 
 // File-local helpers (internal linkage). The functions here run on worker threads: they only
 // touch their arguments, and hand back plain values to the UI thread.
@@ -550,6 +551,20 @@ void ncc::app::NotificationBackend::open(qint64 id) {
         }
         job = new KIO::ApplicationLauncherJob(app);
     }
+    start_job(job);
+}
+
+void ncc::app::NotificationBackend::openLink(const QString& url) {
+    const QUrl link = openable_url(url, false);
+    if (!link.isValid()) {
+        return;  // body_markup() keeps no other links.
+    }
+    auto* job = new KIO::OpenUrlJob(link);
+    job->setRunExecutables(false);
+    start_job(job);
+}
+
+void ncc::app::NotificationBackend::start_job(KJob* job) {
     // Prompts (which app opens a file type) as dialogs; errors are reported here instead.
     job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingDisabled, nullptr));
     // The window the click came from: on Wayland, the opened app may only come to the front

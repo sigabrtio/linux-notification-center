@@ -91,6 +91,7 @@ Kirigami.ScrollablePage {
             dismissable: !page.dismissedCategory
             onDismissRequested: NotificationBackend.dismiss(notificationId)
             onOpenRequested: NotificationBackend.open(notificationId)
+            onLinkActivated: link => NotificationBackend.openLink(link)
         }
 
         Kirigami.PlaceholderMessage {

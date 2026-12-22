@@ -12,10 +12,12 @@ function(ncc_add_qt_test name)
 endfunction()
 
 set(icon_sources ../src/backend/icon_source.hpp ../src/backend/icon_source.cpp)
-set(click_sources ../src/backend/click_target.hpp ../src/backend/click_target.cpp)
+set(markup_sources ../src/backend/markup.hpp ../src/backend/markup.cpp)
+set(click_sources ../src/backend/click_target.hpp ../src/backend/click_target.cpp ${markup_sources})
 set(model_sources ../src/backend/notification_model.hpp ../src/backend/notification_model.cpp ${icon_sources} ${click_sources})
 ncc_add_qt_test(notification_model_test ${model_sources})
 ncc_add_qt_test(notification_section_test ${model_sources}
     ../src/backend/notification_section.hpp ../src/backend/notification_section.cpp)
 ncc_add_qt_test(icon_source_test ${icon_sources})
 ncc_add_qt_test(click_target_test ${click_sources})
+ncc_add_qt_test(markup_test ${markup_sources})

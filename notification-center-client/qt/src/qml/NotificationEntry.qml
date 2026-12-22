@@ -19,7 +19,7 @@ ColumnLayout {
     required property real notificationId
     required property string appName
     required property string summary
-    required property string body
+    required property string bodyMarkup
     required property date createdAt
     required property string iconSource
     required property bool startsApp
@@ -38,6 +38,7 @@ ColumnLayout {
 
     signal dismissRequested()
     signal openRequested()
+    signal linkActivated(string link)
 
     // Space left and right of the box, for lists that fill the page's width (a ListView positions
     // its rows itself, so the margin is inside the row).
@@ -135,12 +136,13 @@ ColumnLayout {
             anchors.bottomMargin: Kirigami.Units.largeSpacing
             anchors.rightMargin: Kirigami.Units.largeSpacing
             summary: entry.summary
-            body: entry.body
+            bodyMarkup: entry.bodyMarkup
             createdAt: entry.createdAt
             dismissable: entry.dismissable
             opens: entry.opens
             onDismissRequested: entry.dismissRequested()
             onOpenRequested: entry.openRequested()
+            onLinkActivated: link => entry.linkActivated(link)
         }
         Kirigami.Separator {
             anchors.bottom: parent.bottom

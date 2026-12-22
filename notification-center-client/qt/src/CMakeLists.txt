@@ -20,6 +20,7 @@ qt_add_qml_module(notification_center
         backend/notification_section.hpp backend/notification_section.cpp
         backend/icon_source.hpp backend/icon_source.cpp
         backend/click_target.hpp backend/click_target.cpp
+        backend/markup.hpp backend/markup.cpp
     QML_FILES
         qml/Main.qml
         qml/OverviewPage.qml

@@ -89,6 +89,7 @@ namespace ncc::app {
             kAppCountRole,   // How many rows this row's app group has (0 when not grouping by app).
             kEndsAppRole,    // Last row of an app group (only when grouping by app).
             kOpensRole,      // describe() of its click_target(): what clicking it opens.
+            kBodyMarkupRole, // body_markup() of the body: safe StyledText for display.
         };
         Q_ENUM(Role)
 

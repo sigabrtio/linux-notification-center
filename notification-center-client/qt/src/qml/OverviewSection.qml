@@ -49,6 +49,7 @@ ColumnLayout {
             dismissable: block.section.category !== "dismissed"
             onDismissRequested: NotificationBackend.dismiss(notificationId)
             onOpenRequested: NotificationBackend.open(notificationId)
+            onLinkActivated: link => NotificationBackend.openLink(link)
         }
     }
 

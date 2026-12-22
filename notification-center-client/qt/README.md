@@ -15,7 +15,7 @@ See [the client README](../README.md#development-setup-kubuntu--ubuntu) for the 
 | `src/tray_icon.*` | The system tray icon: shows/hides the window, unread count in the tooltip |
 | `src/app_info.hpp.in` | The app id, filled in by CMake from `NCC_APP_ID` |
 | `app.desktop.in` | Launcher entry, generated as `<app id>.desktop` |
-| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists and the paged category), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens) |
+| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists and the paged category), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens), `markup` (body markup made safe to show) |
 | `src/qml/` | The UI: `Main.qml` (window and sidebar), `OverviewPage.qml` (All Notifications), `OverviewSection.qml` (one of its lists, with Show all), `CategoryPage.qml` (one category, paged), `PageHeader.qml` (a page's title and buttons, drawn as part of the page rather than a toolbar, with the app menu last), `AboutAppPage.qml` (About, from the app menu), `NotificationEntry.qml` (a row: its slice of its group's box), `NotificationDelegate.qml` (one notification's text, time and dismiss button), `SettingsPage.qml` |
 | `src/settings/` | Settings schema (KConfigXT), generated into `NotificationCenterConfig` |
 
@@ -70,6 +70,10 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
 - **Closing the window** hides it to the tray (Settings → "Keep running in the system tray when
   closed" turns that off). Without a system tray, closing quits.
 - **Starting it again** brings the running window back instead of opening a second copy.
+- **Body markup** is shown as Qt StyledText (built into Qt Quick, no extra library): bold, italic, underline,
+  line breaks and web links. Images are replaced by their alt text, since loading one could fetch a remote
+  image and tell the sender you read it; other tags are dropped, keeping their text. Clicking a link opens only
+  that link (`http`/`https` only). Sanitising in `src/backend/markup.{hpp,cpp}`.
 - **Clicking a notification** (its text; the tooltip says what opens) opens, in order of preference: the file
   or page it is about (the `x-kde-urls` hint, e.g. a screenshot or a download), else the first web link in its
   body, else the app that sent it (its `desktop-entry` hint, or an installed app with its name). The app's own
@@ -78,5 +82,5 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
   (most single-window apps); some, such as Firefox, open a new window instead. Logic in
   `src/backend/click_target.{hpp,cpp}`, launching (KIO) in `NotificationBackend::open`.
 - **App menu** (☰, rightmost on every page): About, and Quit, which exits even when closing the window would
-  only hide it to the tray. The About page's description and homepage link are placeholders, set in `main.cpp`.
+  only hide it to the tray. The About page's description is a placeholder, set in `main.cpp`, with the homepage link.
 - **Shortcuts:** F5 refresh, Ctrl+Q quit.

@@ -10,7 +10,8 @@ RowLayout {
     id: notification
 
     required property string summary
-    required property string body
+    // The body as safe StyledText (NotificationModel's bodyMarkup: body_markup()).
+    required property string bodyMarkup
     required property date createdAt
     // What clicking it opens, for the tooltip: a file, a web site or the app.
     required property string opens
@@ -20,6 +21,8 @@ RowLayout {
 
     signal dismissRequested()
     signal openRequested()
+    // A link in the body was clicked.
+    signal linkActivated(string link)
 
     // Today: just the time; earlier: date and time. Both in the user's locale.
     readonly property string timeText: {
@@ -41,10 +44,18 @@ RowLayout {
             cursorShape: Qt.PointingHandCursor
         }
         TapHandler {
-            onTapped: notification.openRequested()
+            // A click on a link in the body opens only the link.
+            onTapped: {
+                if (bodyLabel.hoveredLink.length === 0) {
+                    notification.openRequested();
+                }
+            }
         }
-        Controls.ToolTip.text: i18nc("@info:tooltip %1 is a file, web site or app", "Open %1", notification.opens)
-        Controls.ToolTip.visible: textHover.hovered && notification.opens.length > 0
+        // Over a link: where it goes; elsewhere: what clicking the notification opens.
+        Controls.ToolTip.text: bodyLabel.hoveredLink.length > 0
+            ? bodyLabel.hoveredLink
+            : i18nc("@info:tooltip %1 is a file, web site or app", "Open %1", notification.opens)
+        Controls.ToolTip.visible: textHover.hovered && (bodyLabel.hoveredLink.length > 0 || notification.opens.length > 0)
         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
         Controls.Label {
@@ -56,11 +67,14 @@ RowLayout {
             elide: Text.ElideRight
         }
         Controls.Label {
+            id: bodyLabel
             Layout.fillWidth: true
             visible: text.length > 0
-            // Plain text for now: notification markup can contain links and images.
-            text: notification.body
-            textFormat: Text.PlainText
+            // Bold, italic, underline, line breaks and web links; images and anything else were
+            // removed by body_markup().
+            text: notification.bodyMarkup
+            textFormat: Text.StyledText
+            onLinkActivated: link => notification.linkActivated(link)
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight

@@ -1,38 +1,13 @@
 #include "click_target.hpp"
 
+#include "markup.hpp"
+
 #include <QRegularExpression>
-
-namespace {
-
-    // A URL worth opening, or an invalid one. Only these schemes: anything else (a custom
-    // scheme handler, a script URL) could do more than show something.
-    QUrl openable(const QString& text, bool allow_files) {
-        const QUrl url(text.trimmed(), QUrl::StrictMode);
-        if (!url.isValid() || url.isRelative()) {
-            return QUrl();
-        }
-        const QString scheme = url.scheme().toLower();
-        const bool web = (scheme == QStringLiteral("http") || scheme == QStringLiteral("https")) && !url.host().isEmpty();
-        const bool file = allow_files && scheme == QStringLiteral("file") && !url.path().isEmpty();
-        return web || file ? url : QUrl();
-    }
-
-    // The body's markup escapes & in attribute values; the few entities a URL may contain.
-    QString unescape(QString text) {
-        text.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
-        text.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
-        text.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
-        text.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
-        text.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        return text;
-    }
-
-}  // namespace
 
 ncc::app::ClickTarget ncc::app::click_target(const QStringList& urls, const QString& body,
                                              const QString& desktop_entry, const QString& app_name) {
     for (const QString& text : urls) {
-        const QUrl url = openable(text, true);
+        const QUrl url = ncc::app::openable_url(text, true);
         if (url.isValid()) {
             return ClickTarget{url, QString(), QString()};
         }
@@ -44,7 +19,7 @@ ncc::app::ClickTarget ncc::app::click_target(const QStringList& urls, const QStr
     for (auto match = link.globalMatch(body); match.hasNext();) {
         const auto found = match.next();
         const QString href = found.captured(1).isNull() ? found.captured(2) : found.captured(1);
-        const QUrl url = openable(unescape(href), false);
+        const QUrl url = ncc::app::openable_url(ncc::app::decode_entities(href), false);
         if (url.isValid()) {
             return ClickTarget{url, QString(), QString()};
         }

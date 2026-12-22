@@ -12,6 +12,7 @@
 
 #include "notification_section.hpp"
 
+class KJob;
 class QQmlEngine;
 class QJSEngine;
 
@@ -100,6 +101,9 @@ namespace ncc::app {
         // refreshes; failures are reported with actionFailed.
         template <typename Work>
         void run_action(Work work);
+        // Starts a KIO job that opens something for the user (on behalf of the focused window);
+        // failures are reported with actionFailed.
+        void start_job(KJob* job);
 
     public:
         explicit NotificationBackend(QObject* parent);
@@ -158,6 +162,9 @@ namespace ncc::app {
         // else the app that sent it (started, or raised if the app does that when started
         // again). Failures are reported with actionFailed.
         Q_INVOKABLE void open(qint64 id);
+
+        // Opens a link from a notification's body, if it is a web link (openable_url()).
+        Q_INVOKABLE void openLink(const QString& url);
 
     Q_SIGNALS:
         void statusChanged();

@@ -9,6 +9,7 @@
 
 #include "backend/click_target.hpp"
 #include "backend/icon_source.hpp"
+#include "backend/markup.hpp"
 
 // File-local helpers (internal linkage).
 namespace {
@@ -220,6 +221,8 @@ QVariant ncc::app::NotificationModel::data(const QModelIndex& index, int role) c
             return group_of(index.row()).app_count;
         case kEndsAppRole:
             return group_of(index.row()).ends_app;
+        case kBodyMarkupRole:
+            return ncc::app::body_markup(QString::fromStdString(n.body));
         case kOpensRole:
             return ncc::app::describe(ncc::app::click_target(n), QString::fromStdString(n.app_name));
         default:
@@ -242,6 +245,7 @@ QHash<int, QByteArray> ncc::app::NotificationModel::roleNames() const {
         {kAppCountRole, "appCount"},
         {kEndsAppRole, "endsApp"},
         {kOpensRole, "opens"},
+        {kBodyMarkupRole, "bodyMarkup"},
     };
 }
 

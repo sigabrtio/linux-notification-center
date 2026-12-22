@@ -145,6 +145,7 @@ void NotificationModelTest::exposes_every_field_under_its_role_name() {
     QCOMPARE(model->data(row, names.key("appName")).toString(), QStringLiteral("mail"));
     // No link or .desktop file: a click opens the app, by its name.
     QCOMPARE(model->data(row, names.key("opens")).toString(), QStringLiteral("mail"));
+    QCOMPARE(model->data(row, names.key("bodyMarkup")).toString(), QStringLiteral("Hi"));
     QCOMPARE(model->data(row, names.key("summary")).toString(), QStringLiteral("New message"));
     QCOMPARE(model->data(row, names.key("body")).toString(), QStringLiteral("Hi"));
     QCOMPARE(model->data(row, names.key("createdAt")).toDateTime(), QDateTime::fromSecsSinceEpoch(at(kToday, 9)));
