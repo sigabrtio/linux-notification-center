@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="BlazeCTargetInfoService">
+    <infoMap>
+      <entry key="//notification-center-server/src/lib:lib">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:458131063:c08a1cc" />
+      </entry>
+      <entry key="//notification-center-server/src/main:notification_centerd">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1030296921:c08a1cc" />
+      </entry>
+      <entry key="//notification-center-server/tests:cgrapht_smoke_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:dbus_test_util">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:-424072401:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:instance_lock_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:notification_listener_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:notification_repository_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:notification_server_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:notification_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:sqlite_wrapper_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+      <entry key="//notification-center-server/tests:version_test">
+        <TargetInfo compilerVersion="gcc (Ubuntu 15.3.0-4ubuntu1) 15.3.0&#10;Copyright (C) 2025 Free Software Foundation, Inc.&#10;This is free software; see the source for copying conditions.  There is NO&#10;warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.&#10;&#10;" configurationId="BAZEL_ID:1301452853:c9e5ed7" />
+      </entry>
+    </infoMap>
+  </component>
+</project>

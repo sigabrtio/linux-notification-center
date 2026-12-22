@@ -1,0 +1,85 @@
+#include <QApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSystemTrayIcon>
+
+#include <KAboutData>
+#include <KDBusService>
+#include <KLocalizedQmlContext>
+#include <KLocalizedString>
+
+#include "app_info.hpp"
+#include "backend/notification_backend.hpp"
+#include "notification_center_client/version.hpp"
+#include "notification_center_config.h"
+#include "tray_icon.hpp"
+
+int main(int argc, char* argv[]) {
+    // QApplication rather than QGuiApplication: KDE's desktop style uses Qt Widgets internally.
+    QApplication app(argc, argv);
+    KLocalizedString::setApplicationDomain("notificationcenter");
+
+    // Breeze-looking controls, unless the user picked a style through the environment.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    }
+
+    KAboutData about(QString::fromLatin1(ncc::app::kAppComponent),
+                     i18nc("@title", "Notification Center"),
+                     QString::fromUtf8(ncc::version().data(), static_cast<qsizetype>(ncc::version().size())),
+                     i18n("Browse and dismiss saved desktop notifications"),
+                     KAboutLicense::Unknown);
+    // The app id (D-Bus name, Wayland app id, .desktop file name) comes from NCC_APP_ID in CMake.
+    about.setOrganizationDomain(ncc::app::kAppDomain);
+    about.setDesktopFileName(QString::fromLatin1(ncc::app::kAppId));
+    // Shown on the About page. PLACEHOLDERS until the project has a GitHub page and a write-up.
+    about.setOtherText(i18n("A notification history for the Linux desktop: notification-centerd records every "
+                            "desktop notification, and this app lets you browse and dismiss them.\n\n"
+                            "(Placeholder: a fuller description of the project is coming.)"));
+    about.setHomepage(QStringLiteral("https://github.com/"));  // PLACEHOLDER: the author's GitHub page.
+    // No bug tracker yet (the default would send reports to KDE's).
+    about.setBugAddress(QByteArray());
+    KAboutData::setApplicationData(about);
+    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("preferences-desktop-notification-bell")));
+
+    // One instance only: starting the app again raises the running window (see below).
+    KDBusService service(KDBusService::Unique);
+
+    QQmlApplicationEngine engine;
+    KLocalization::setupLocalizedContext(&engine);  // i18n() in QML.
+    engine.loadFromModule("NotificationCenter", "Main");
+    if (engine.rootObjects().isEmpty()) {
+        return 1;
+    }
+
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    if (window == nullptr) {
+        return 1;
+    }
+
+    // Starting the app again (or clicking its launcher) brings this window back, even from the tray.
+    QObject::connect(&service, &KDBusService::activateRequested, window, [window]() {
+        window->show();
+        window->raise();
+        window->requestActivate();
+    });
+
+    // The QML singleton, created by the engine; the tray reads the unread count from it.
+    auto* backend = engine.singletonInstance<ncc::app::NotificationBackend*>("NotificationCenter", "NotificationBackend");
+    ncc::app::TrayIcon tray(window, backend, nullptr);
+
+    // Closing the window only hides it; whether the app keeps running in the tray is decided here.
+    // (Qt's "quit when the last window closes" can't be relied on: the tray item keeps the app
+    // alive by itself.) Quit stays available from the tray menu and with Ctrl+Q.
+    app.setQuitOnLastWindowClosed(false);
+    QObject::connect(window, &QQuickWindow::closing, &app, []() {
+        const bool keep_running = NotificationCenterConfig::self()->closeToTray() && QSystemTrayIcon::isSystemTrayAvailable();
+        if (!keep_running) {
+            QCoreApplication::quit();
+        }
+    });
+
+    return app.exec();
+}

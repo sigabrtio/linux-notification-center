@@ -1,0 +1,13 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# Public headers. Include as: #include "notification_center/<header>.hpp"
+cc_library(
+    name = "headers",
+    hdrs = glob(["notification_center/**/*.hpp"]),
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@cgrapht",
+        "@sqlite3",
+    ],
+)

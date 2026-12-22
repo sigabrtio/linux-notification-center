@@ -1,0 +1,18 @@
+common --enable_bzlmod
+
+build --cxxopt=-std=c++20
+build --host_cxxopt=-std=c++20
+# Warnings for our own code only; third-party modules (BoringSSL, systemd, ...) are not ours to fix.
+build --per_file_copt=^notification-center-.*@-Wall,-Wextra
+
+# GNU ld 2.47 segfaults on --start-lib/--end-lib, which rules_cc enables when it detects support.
+build --features=-supports_start_end_lib
+build --host_features=-supports_start_end_lib
+
+test --test_output=errors
+
+build:debug --compilation_mode=dbg
+build:release --compilation_mode=opt
+
+# Per-user overrides (not committed).
+try-import %workspace%/user.bazelrc

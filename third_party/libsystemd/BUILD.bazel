@@ -1,0 +1,12 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# The system's libsystemd (sd-bus), found through the default include and library paths.
+# Requires the development package: libsystemd-dev (Debian/Ubuntu), systemd-devel (Fedora).
+#
+# Not the BCR `systemd` module: its 260.1.bcr.2 build cannot complete a client connection
+# (sd-bus gives up right after sending AUTH, so every call fails with ENOTCONN).
+cc_library(
+    name = "libsystemd",
+    linkopts = ["-lsystemd"],
+    visibility = ["//visibility:public"],
+)

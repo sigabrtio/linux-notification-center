@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's settings, stored in ~/.config/notificationcenterrc. -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name="notificationcenterrc"/>
+    <group name="General">
+        <entry name="SocketPath" type="String">
+            <label>Path of notification-centerd's socket; empty for the default.</label>
+            <default></default>
+        </entry>
+        <entry name="CloseToTray" type="Bool">
+            <label>Closing the window keeps the app running in the system tray.</label>
+            <default>true</default>
+        </entry>
+        <entry name="RefreshInterval" type="Int">
+            <label>Seconds between refreshes.</label>
+            <default>3</default>
+            <min>1</min>
+            <max>60</max>
+        </entry>
+    </group>
+</kcfg>

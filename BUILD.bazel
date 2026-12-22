@@ -1,0 +1,5 @@
+# Root package. The Bazel build covers the server:
+#   //notification-center-server/...  the daemon (D-Bus listener, SQLite store)
+# notification-center-client/ (the client library, CLI and KDE app) is built with CMake, not
+# Bazel; see notification-center-client/CMakeLists.txt. It is listed in .bazelignore.
+# Shared third-party wrappers live in //third_party/...

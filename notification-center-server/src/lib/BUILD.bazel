@@ -1,0 +1,16 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "lib",
+    srcs = glob(["*.cpp"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//notification-center-server/headers",
+        "@cgrapht",
+        "@glog",
+        "@cpp-httplib//:httplib",
+        "@nlohmann_json//:json",
+        "@sqlite3",
+        "//third_party/libsystemd",
+    ],
+)

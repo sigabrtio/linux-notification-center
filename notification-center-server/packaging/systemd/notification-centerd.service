@@ -1,0 +1,38 @@
+# systemd user unit for notification-centerd.
+#
+# Install:
+#   bazel build //notification-center-server/src/main:notification_centerd
+#   install -Dm755 bazel-bin/notification-center-server/src/main/notification_centerd ~/.local/bin/notification-centerd
+#   install -Dm644 notification-center-server/packaging/systemd/notification-centerd.service \
+#       ~/.config/systemd/user/notification-centerd.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now notification-centerd
+#
+# Logs: journalctl --user -u notification-centerd -f
+
+[Unit]
+Description=Notification center daemon (records desktop notifications, serves them over a Unix socket)
+# Notifications only exist inside a graphical session, and the session bus must be up.
+PartOf=graphical-session.target
+After=graphical-session.target dbus.socket
+
+[Service]
+Type=notify
+ExecStart=%h/.local/bin/notification-centerd
+Restart=on-failure
+RestartSec=2
+
+# Hardening: the daemon only needs its database, its socket and the session bus.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%S/notification-center %t
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=graphical-session.target

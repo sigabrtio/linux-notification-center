@@ -1,0 +1,11 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+cc_binary(
+    name = "notification_centerd",
+    srcs = ["main.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@glog",
+        "//third_party/libsystemd",  # sd_notify
+    ],
+)

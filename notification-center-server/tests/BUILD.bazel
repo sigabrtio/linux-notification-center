@@ -1,0 +1,98 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+# Private dbus-daemon, fake notification server and an app-like client, for end-to-end tests.
+cc_library(
+    name = "dbus_test_util",
+    testonly = True,
+    srcs = ["dbus_test_util.cpp"],
+    hdrs = ["dbus_test_util.hpp"],
+    deps = ["//third_party/libsystemd"],
+)
+
+cc_test(
+    name = "instance_lock_test",
+    size = "small",
+    srcs = ["instance_lock_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "notification_listener_test",
+    size = "small",
+    srcs = ["notification_listener_test.cpp"],
+    deps = [
+        ":dbus_test_util",
+        "//notification-center-server/src/lib",
+        "//third_party/libsystemd",
+        "@catch2//:catch2_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "notification_server_test",
+    size = "small",
+    srcs = ["notification_server_test.cpp"],
+    deps = [
+        ":dbus_test_util",
+        "//notification-center-server/src/lib",
+        "//third_party/libsystemd",
+        "@catch2//:catch2_main",
+        "@cpp-httplib//:httplib",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "notification_test",
+    size = "small",
+    srcs = ["notification_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "notification_repository_test",
+    size = "small",
+    srcs = ["notification_repository_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "cgrapht_smoke_test",
+    size = "small",
+    srcs = ["cgrapht_smoke_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "sqlite_wrapper_test",
+    size = "small",
+    srcs = ["sqlite_wrapper_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "version_test",
+    size = "small",
+    srcs = ["version_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)

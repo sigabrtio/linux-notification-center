@@ -1,0 +1,8 @@
+# Generates notification_center_config.{h,cpp}: class NotificationCenterConfig, which is also the
+# QML singleton NotificationCenterConfig in our QML module (QmlRegistration).
+File=notification_center.kcfg
+ClassName=NotificationCenterConfig
+Singleton=true
+Mutators=true
+GenerateProperties=true
+QmlRegistration=true
