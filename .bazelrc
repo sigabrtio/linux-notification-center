@@ -14,5 +14,9 @@ test --test_output=errors
 build:debug --compilation_mode=dbg
 build:release --compilation_mode=opt
 
+# Turn off usage reporting by Bazel modules that support DO_NOT_TRACK (aspect_tools_telemetry,
+# which rules_lint depends on).
+common --repo_env=DO_NOT_TRACK=1
+
 # Per-user overrides (not committed).
 try-import %workspace%/user.bazelrc

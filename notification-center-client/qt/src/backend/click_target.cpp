@@ -4,8 +4,8 @@
 
 #include <QRegularExpression>
 
-ncc::app::ClickTarget ncc::app::click_target(const QStringList& urls, const QString& body,
-                                             const QString& desktop_entry, const QString& app_name) {
+ncc::app::ClickTarget ncc::app::click_target(const QStringList& urls, const QString& body, const QString& desktop_entry,
+                                             const QString& app_name) {
     for (const QString& text : urls) {
         const QUrl url = ncc::app::openable_url(text, true);
         if (url.isValid()) {
@@ -32,7 +32,8 @@ ncc::app::ClickTarget ncc::app::click_target(const ncc::Notification& notificati
     for (const std::string& url : notification.urls) {
         urls.append(QString::fromStdString(url));
     }
-    return click_target(urls, QString::fromStdString(notification.body), QString::fromStdString(notification.desktop_entry),
+    return click_target(urls, QString::fromStdString(notification.body),
+                        QString::fromStdString(notification.desktop_entry),
                         QString::fromStdString(notification.app_name));
 }
 

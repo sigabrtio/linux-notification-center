@@ -26,18 +26,17 @@ int main(int argc, char* argv[]) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
-    KAboutData about(QString::fromLatin1(ncc::app::kAppComponent),
-                     i18nc("@title", "Notification Center"),
+    KAboutData about(QString::fromLatin1(ncc::app::kAppComponent), i18nc("@title", "Notification Center"),
                      QString::fromUtf8(ncc::version().data(), static_cast<qsizetype>(ncc::version().size())),
-                     i18n("Browse and dismiss saved desktop notifications"),
-                     KAboutLicense::Unknown);
+                     i18n("Browse and dismiss saved desktop notifications"), KAboutLicense::Unknown);
     // The app id (D-Bus name, Wayland app id, .desktop file name) comes from NCC_APP_ID in CMake.
     about.setOrganizationDomain(ncc::app::kAppDomain);
     about.setDesktopFileName(QString::fromLatin1(ncc::app::kAppId));
     // Shown on the About page. The description is a PLACEHOLDER until the project has a write-up.
-    about.setOtherText(i18n("A notification history for the Linux desktop: notification-centerd records every "
-                            "desktop notification, and this app lets you browse and dismiss them.\n\n"
-                            "(Placeholder: a fuller description of the project is coming.)"));
+    about.setOtherText(
+        i18n("A notification history for the Linux desktop: notification-centerd records every "
+             "desktop notification, and this app lets you browse and dismiss them.\n\n"
+             "(Placeholder: a fuller description of the project is coming.)"));
     about.setHomepage(QStringLiteral("https://github.com/sigabrtio/linux-notification-center"));
     // No bug tracker yet (the default would send reports to KDE's).
     about.setBugAddress(QByteArray());
@@ -67,7 +66,8 @@ int main(int argc, char* argv[]) {
     });
 
     // The QML singleton, created by the engine; the tray reads the unread count from it.
-    auto* backend = engine.singletonInstance<ncc::app::NotificationBackend*>("NotificationCenter", "NotificationBackend");
+    auto* backend =
+        engine.singletonInstance<ncc::app::NotificationBackend*>("NotificationCenter", "NotificationBackend");
     ncc::app::TrayIcon tray(window, backend, nullptr);
 
     // Closing the window only hides it; whether the app keeps running in the tray is decided here.
@@ -75,7 +75,8 @@ int main(int argc, char* argv[]) {
     // alive by itself.) Quit stays available from the tray menu and with Ctrl+Q.
     app.setQuitOnLastWindowClosed(false);
     QObject::connect(window, &QQuickWindow::closing, &app, []() {
-        const bool keep_running = NotificationCenterConfig::self()->closeToTray() && QSystemTrayIcon::isSystemTrayAvailable();
+        const bool keep_running =
+            NotificationCenterConfig::self()->closeToTray() && QSystemTrayIcon::isSystemTrayAvailable();
         if (!keep_running) {
             QCoreApplication::quit();
         }

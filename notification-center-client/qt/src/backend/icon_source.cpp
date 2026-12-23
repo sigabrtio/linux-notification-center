@@ -39,8 +39,8 @@ QString ncc::app::desktop_entry_icon(const QString& desktop_entry) {
     }
 
     QString icon;
-    const QString path = QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
-                                                desktop_entry + QLatin1String(".desktop"));
+    const QString path =
+        QStandardPaths::locate(QStandardPaths::ApplicationsLocation, desktop_entry + QLatin1String(".desktop"));
     if (!path.isEmpty()) {
         icon = KDesktopFile(path).readIcon();
     }

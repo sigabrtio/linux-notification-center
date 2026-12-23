@@ -15,6 +15,7 @@ namespace nc {
     private:
         int fd = -1;
         std::string path;
+
     public:
         // Creates path if needed (mode 0600), locks it without waiting and records this process's pid in it.
         // Throws std::runtime_error if another process holds the lock (naming its pid when known) or if

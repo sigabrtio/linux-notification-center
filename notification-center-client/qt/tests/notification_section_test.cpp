@@ -19,8 +19,18 @@ namespace {
     }
 
     ncc::Notification notification(std::int64_t id) {
-        return ncc::Notification{id, static_cast<std::uint32_t>(id), "app", "s", "b", 1797726000 + id,
-                                 ncc::NotificationStatus::kOpen, "", "", 0, {}, {}};
+        return ncc::Notification{id,
+                                 static_cast<std::uint32_t>(id),
+                                 "app",
+                                 "s",
+                                 "b",
+                                 1797726000 + id,
+                                 ncc::NotificationStatus::kOpen,
+                                 "",
+                                 "",
+                                 0,
+                                 {},
+                                 {}};
     }
 
 }  // namespace
@@ -38,7 +48,8 @@ private Q_SLOTS:
 
 void NotificationSectionTest::categories_map_to_statuses() {
     using ncc::NotificationStatus;
-    QCOMPARE(ncc::app::section_filter("live", "", kToday)->statuses, std::vector<NotificationStatus>{NotificationStatus::kOpen});
+    QCOMPARE(ncc::app::section_filter("live", "", kToday)->statuses,
+             std::vector<NotificationStatus>{NotificationStatus::kOpen});
     QVERIFY(ncc::app::section_filter("all", "", kToday)->statuses.empty());  // Every status.
     QCOMPARE(ncc::app::section_filter("expired", "", kToday)->statuses,
              std::vector<NotificationStatus>{NotificationStatus::kExpired});

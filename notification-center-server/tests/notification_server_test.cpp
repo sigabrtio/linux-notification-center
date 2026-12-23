@@ -103,7 +103,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
 
     SECTION("a notification sent on the bus is listed") {
         REQUIRE(nc_test::send_notification(app, "mail", "New message", "Hello there") == 42);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; },
+                                    5s));
 
         const auto n = get_json(client, "/v1/notifications?status=open", 200).at(0);
         CHECK(n.at("id").get<std::int64_t>() > 0);
@@ -135,7 +136,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         for (const char* summary : {"expires", "dismissed in the app", "stays open"}) {
             REQUIRE(nc_test::send_notification(app, "app", summary, "") != 0);
         }
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; },
+                                    5s));
         notification_server.close_notification(42, 1);  // "expires"
         const auto by_summary = [&](const char* summary) {
             for (const auto& n : get_json(client, "/v1/notifications", 200)) {
@@ -154,7 +156,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         CHECK(unread.at(0).at("summary") == "stays open");  // Newest first.
         CHECK(unread.at(1).at("summary") == "expires");
         CHECK(get_json(client, "/v1/notifications?status=open&status=expired", 200) == unread);  // Repeated works too.
-        CHECK(get_json(client, "/v1/notifications", 200).size() == 3);  // No status: all.
+        CHECK(get_json(client, "/v1/notifications", 200).size() == 3);                           // No status: all.
 
         const auto history = by_summary("dismissed in the app").at("status_history");
         REQUIRE(history.size() == 2);
@@ -164,13 +166,15 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
 
     SECTION("dismissing closes the popup, and the server's answer leaves it dismissed") {
         REQUIRE(nc_test::send_notification(app, "app", "to dismiss", "") == 42);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; },
+                                    5s));
         const auto id = get_json(client, "/v1/notifications", 200).at(0).at("id").get<std::int64_t>();
 
         auto res = client.Post("/v1/notifications/" + std::to_string(id) + "/dismiss");
         REQUIRE(res);
         CHECK(res->status == 204);
-        REQUIRE(nc_test::wait_until([&] { return notification_server.close_calls() == std::vector<std::uint32_t>{42}; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return notification_server.close_calls() == std::vector<std::uint32_t>{42}; },
+                                    5s));
 
         // The server answers with NotificationClosed(42, 3) before it handles this Notify, and
         // the listener sees them in that order: once this one is listed, the close was seen too.
@@ -186,13 +190,16 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         for (const char* summary : {"open 1", "expires", "open 2"}) {
             REQUIRE(nc_test::send_notification(app, "app", summary, "") != 0);
         }
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; },
+                                    5s));
         notification_server.close_notification(43, 1);  // "expires"
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=expired", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until(
+            [&] { return get_json(client, "/v1/notifications?status=expired", 200).size() == 1; }, 5s));
         const auto newest = get_json(client, "/v1/notifications", 200).at(0).at("created_at").get<std::int64_t>();
 
         // Nothing created before the oldest: nothing dismissed.
-        auto res = client.Post("/v1/notifications/dismiss?created_at_lt=" + std::to_string(newest - 100), "", "text/plain");
+        auto res =
+            client.Post("/v1/notifications/dismiss?created_at_lt=" + std::to_string(newest - 100), "", "text/plain");
         REQUIRE(res);
         CHECK(res->status == 200);
         CHECK(json::parse(res->body) == json{{"dismissed", 0}});
@@ -203,8 +210,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         CHECK(res->status == 400);
 
         // Up to just past the newest: all three; only the two open ones had popups to close.
-        res = client.Post("/v1/notifications/dismiss?status=open,expired&created_at_lt=" + std::to_string(newest + 1), "",
-                          "text/plain");
+        res = client.Post("/v1/notifications/dismiss?status=open,expired&created_at_lt=" + std::to_string(newest + 1),
+                          "", "text/plain");
         REQUIRE(res);
         CHECK(res->status == 200);
         CHECK(json::parse(res->body) == json{{"dismissed", 3}});
@@ -230,28 +237,33 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
 
         REQUIRE(nc_test::send_notification(app, "app", "today", "") == 42);
         REQUIRE(nc_test::send_notification(app, "app", "today too", "") == 43);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 2; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 2; },
+                                    5s));
         const auto today = get_json(client, "/v1/notifications?status=open", 200);  // Newest first.
         earlier.server_name = today.at(0).at("server_name").get<std::string>();
         const auto earlier_id = repository.record_notification(earlier).id;
 
-        for (const std::int64_t id : {earlier_id, today.at(1).at("id").get<std::int64_t>(), today.at(0).at("id").get<std::int64_t>()}) {
+        for (const std::int64_t id :
+             {earlier_id, today.at(1).at("id").get<std::int64_t>(), today.at(0).at("id").get<std::int64_t>()}) {
             auto res = client.Post("/v1/notifications/" + std::to_string(id) + "/dismiss");
             REQUIRE(res);
             CHECK(res->status == 204);
         }
         // Calls arrive in the order sent: once 43's is in, any for the earlier login would be too.
-        REQUIRE(nc_test::wait_until([&] {
-            const auto calls = notification_server.close_calls();
-            return !calls.empty() && calls.back() == 43;
-        }, 5s));
+        REQUIRE(nc_test::wait_until(
+            [&] {
+                const auto calls = notification_server.close_calls();
+                return !calls.empty() && calls.back() == 43;
+            },
+            5s));
         CHECK(notification_server.close_calls() == std::vector<std::uint32_t>{42, 43});
         CHECK(get_json(client, "/v1/notifications?status=dismissed", 200).size() == 3);
     }
 
     SECTION("a stale updated_at is a 409 and changes nothing") {
         REQUIRE(nc_test::send_notification(app, "app", "download 40%", "") == 42);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; },
+                                    5s));
         const auto n = get_json(client, "/v1/notifications", 200).at(0);
         const auto id = std::to_string(n.at("id").get<std::int64_t>());
         const auto seen = n.at("updated_at").get<std::int64_t>();
@@ -260,9 +272,10 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         auto res = client.Post("/v1/notifications/" + id + "/dismiss?updated_at=" + stale);
         REQUIRE(res);
         CHECK(res->status == 409);
-        res = client.Patch("/v1/notifications",
-                           json::array({{{"notification_id", n.at("id")}, {"status", "DISMISSED"}, {"updated_at", seen - 1}}}).dump(),
-                           "application/json");
+        res = client.Patch(
+            "/v1/notifications",
+            json::array({{{"notification_id", n.at("id")}, {"status", "DISMISSED"}, {"updated_at", seen - 1}}}).dump(),
+            "application/json");
         REQUIRE(res);
         CHECK(res->status == 409);
         CHECK(json::parse(res->body).at("conflicts") == json::array({n.at("id")}));
@@ -272,9 +285,10 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         CHECK(get_json(client, "/v1/notifications?status=open", 200).size() == 1);  // Still unread.
         CHECK(notification_server.close_calls().empty());
 
-        res = client.Patch("/v1/notifications",
-                           json::array({{{"notification_id", n.at("id")}, {"status", "EXPIRED"}, {"updated_at", "soon"}}}).dump(),
-                           "application/json");
+        res = client.Patch(
+            "/v1/notifications",
+            json::array({{{"notification_id", n.at("id")}, {"status", "EXPIRED"}, {"updated_at", "soon"}}}).dump(),
+            "application/json");
         REQUIRE(res);
         CHECK(res->status == 400);
 
@@ -295,13 +309,14 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         for (const char* summary : {"one", "two", "three"}) {
             REQUIRE(nc_test::send_notification(app, "app", summary, "") != 0);
         }
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; },
+                                    5s));
         const auto open = get_json(client, "/v1/notifications?status=open", 200);
         const json request = json::array({
             {{"notification_id", open.at(0).at("id")}, {"status", "DISMISSED"}},
             {{"notification_id", open.at(1).at("id")}, {"status", "dismissed"}},  // Case doesn't matter.
             {{"notification_id", open.at(2).at("id")}, {"status", "OPEN"}},       // Unchanged: not counted.
-            {{"notification_id", 999999}, {"status", "DISMISSED"}},              // Unknown: ignored.
+            {{"notification_id", 999999}, {"status", "DISMISSED"}},               // Unknown: ignored.
         });
 
         auto res = client.Patch("/v1/notifications", request.dump(), "application/json");
@@ -322,7 +337,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
 
     SECTION("a batch status update rejects malformed bodies and changes nothing") {
         REQUIRE(nc_test::send_notification(app, "app", "keep me open", "") != 0);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; },
+                                    5s));
         const auto id = get_json(client, "/v1/notifications?status=open", 200).at(0).at("id").get<std::int64_t>();
         const std::string valid = R"({"notification_id": )" + std::to_string(id) + R"(, "status": "DISMISSED"})";
 
@@ -334,11 +350,11 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
             CHECK(json::parse(res->body).contains("error"));
         }
         // A bad entry after a valid one: nothing of a rejected batch is applied.
-        for (const std::string bad : {R"("x")", "5", R"({"notification_id": "1", "status": "DISMISSED"})",
-                                      R"({"notification_id": 1.5, "status": "DISMISSED"})",
-                                      R"({"status": "DISMISSED"})", R"({"notification_id": 1})",
-                                      R"({"notification_id": 1, "status": "ARCHIVED"})",
-                                      R"({"notification_id": 1, "status": 1})"}) {
+        for (const std::string bad :
+             {R"("x")", "5", R"({"notification_id": "1", "status": "DISMISSED"})",
+              R"({"notification_id": 1.5, "status": "DISMISSED"})", R"({"status": "DISMISSED"})",
+              R"({"notification_id": 1})", R"({"notification_id": 1, "status": "ARCHIVED"})",
+              R"({"notification_id": 1, "status": 1})"}) {
             auto res = client.Patch("/v1/notifications", "[" + valid + ", " + bad + "]", "application/json");
             REQUIRE(res);
             CHECK(res->status == 400);
@@ -359,13 +375,14 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     SECTION("delete clears dismissed notifications only") {
         REQUIRE(nc_test::send_notification(app, "app", "keep", "") != 0);
         REQUIRE(nc_test::send_notification(app, "app", "clear", "") != 0);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 2; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 2; },
+                                    5s));
         const auto to_clear = get_json(client, "/v1/notifications?status=open", 200).at(0).at("id").get<std::int64_t>();
         REQUIRE(client.Post("/v1/notifications/" + std::to_string(to_clear) + "/dismiss"));
 
         // Unread notifications (open, expired) can't be deleted, and the status must be given.
-        for (const std::string path : {"/v1/notifications", "/v1/notifications?status=open", "/v1/notifications?status=x",
-                                       "/v1/notifications?status=dismissed,expired"}) {
+        for (const std::string path : {"/v1/notifications", "/v1/notifications?status=open",
+                                       "/v1/notifications?status=x", "/v1/notifications?status=dismissed,expired"}) {
             INFO(path);
             auto refused = client.Delete(path);
             REQUIRE(refused);
@@ -416,7 +433,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         CHECK(get_json(client, "/v1/notifications/Alpha%2FTwo", 200).size() == 1);
         CHECK(get_json(client, "/v1/notifications/nobody", 200).empty());
         // Every status by default, and the usual filters.
-        const auto first_id = get_json(client, "/v1/notifications/Mail%20App?offset=1", 200).at(0).at("id").get<std::int64_t>();
+        const auto first_id =
+            get_json(client, "/v1/notifications/Mail%20App?offset=1", 200).at(0).at("id").get<std::int64_t>();
         REQUIRE(client.Post("/v1/notifications/" + std::to_string(first_id) + "/dismiss"));
         CHECK(get_json(client, "/v1/notifications/Mail%20App", 200).size() == 2);
         CHECK(get_json(client, "/v1/notifications/Mail%20App?status=open", 200).size() == 1);
@@ -437,7 +455,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
 
     SECTION("dismiss moves a notification from open to dismissed") {
         REQUIRE(nc_test::send_notification(app, "mail", "Read me", "") == 42);
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; },
+                                    5s));
         const auto id = get_json(client, "/v1/notifications?status=open", 200).at(0).at("id").get<std::int64_t>();
 
         auto res = client.Post("/v1/notifications/" + std::to_string(id) + "/dismiss");
@@ -455,7 +474,8 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         for (const char* summary : {"one", "two", "three"}) {
             REQUIRE(nc_test::send_notification(app, "app", summary, "") != 0);
         }
-        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; }, 5s));
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 3; },
+                                    5s));
 
         CHECK(get_json(client, "/v1/notifications?limit=2", 200).size() == 2);
         CHECK(get_json(client, "/v1/notifications?offset=2&limit=2", 200).size() == 1);
@@ -507,7 +527,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     }
 
     SECTION("the socket is private to the user") {
-        struct stat st {};
+        struct stat st{};
         REQUIRE(::stat(socket_path.c_str(), &st) == 0);
         CHECK(S_ISSOCK(st.st_mode));
         CHECK((st.st_mode & 0777) == 0600);

@@ -24,10 +24,12 @@ void MarkupTest::formatting_tags_are_kept() {
 
 void MarkupTest::web_links_are_kept_and_others_dropped() {
     // Only href survives; entities in it are decoded, then the URL is escaped again.
-    QCOMPARE(ncc::app::body_markup(QStringLiteral("see <a target=\"_blank\" href='https://example.org/t?a=1&amp;b=2' onclick=\"x\">here</a>!")),
+    QCOMPARE(ncc::app::body_markup(QStringLiteral(
+                 "see <a target=\"_blank\" href='https://example.org/t?a=1&amp;b=2' onclick=\"x\">here</a>!")),
              QStringLiteral("see <a href=\"https://example.org/t?a=1&amp;b=2\">here</a>!"));
     // Other schemes: the text stays, the link goes (and so does its </a>).
-    QCOMPARE(ncc::app::body_markup(QStringLiteral("<a href=\"javascript:void\">x</a> <a href=\"file:///etc/passwd\">y</a> <a>z</a>")),
+    QCOMPARE(ncc::app::body_markup(
+                 QStringLiteral("<a href=\"javascript:void\">x</a> <a href=\"file:///etc/passwd\">y</a> <a>z</a>")),
              QStringLiteral("x y z"));
     // An unclosed link is closed; links don't nest.
     QCOMPARE(ncc::app::body_markup(QStringLiteral("<a href=\"http://a.example\">1 <a href=\"http://b.example\">2")),
@@ -35,12 +37,14 @@ void MarkupTest::web_links_are_kept_and_others_dropped() {
 }
 
 void MarkupTest::images_become_their_alt_text() {
-    QCOMPARE(ncc::app::body_markup(QStringLiteral("Look <img src=\"https://tracker.example/p.png\" alt=\"a cat\"/> and <img src=\"x.png\">")),
+    QCOMPARE(ncc::app::body_markup(QStringLiteral(
+                 "Look <img src=\"https://tracker.example/p.png\" alt=\"a cat\"/> and <img src=\"x.png\">")),
              QStringLiteral("Look a cat and "));
 }
 
 void MarkupTest::other_tags_are_dropped_keeping_their_text() {
-    QCOMPARE(ncc::app::body_markup(QStringLiteral("<font color=\"red\"><span style=\"x\">hi</span></font><script>s</script>")),
+    QCOMPARE(ncc::app::body_markup(
+                 QStringLiteral("<font color=\"red\"><span style=\"x\">hi</span></font><script>s</script>")),
              QStringLiteral("his"));
 }
 
@@ -52,12 +56,15 @@ void MarkupTest::text_is_escaped_again() {
 }
 
 void MarkupTest::entities_are_decoded() {
-    QCOMPARE(ncc::app::decode_entities(QStringLiteral("&amp;&lt;&gt;&quot;&apos;&#38;&#x26;&AMP;")), QStringLiteral("&<>\"'&&&"));
+    QCOMPARE(ncc::app::decode_entities(QStringLiteral("&amp;&lt;&gt;&quot;&apos;&#38;&#x26;&AMP;")),
+             QStringLiteral("&<>\"'&&&"));
     QCOMPARE(ncc::app::decode_entities(QStringLiteral("a&nbsp;b")), QStringLiteral("a\u00A0b"));
     QCOMPARE(ncc::app::decode_entities(QStringLiteral("&#x1F600;")), QString::fromUtf8("\xF0\x9F\x98\x80"));
-    QCOMPARE(ncc::app::decode_entities(QStringLiteral("a &mdash; b&hellip; it&rsquo;s")), QStringLiteral("a \u2014 b\u2026 it\u2019s"));
+    QCOMPARE(ncc::app::decode_entities(QStringLiteral("a &mdash; b&hellip; it&rsquo;s")),
+             QStringLiteral("a \u2014 b\u2026 it\u2019s"));
     // Unknown names, NUL, surrogates and incomplete references stay as written.
-    QCOMPARE(ncc::app::decode_entities(QStringLiteral("&zwsp; &#0; &#xD800; &amp")), QStringLiteral("&zwsp; &#0; &#xD800; &amp"));
+    QCOMPARE(ncc::app::decode_entities(QStringLiteral("&zwsp; &#0; &#xD800; &amp")),
+             QStringLiteral("&zwsp; &#0; &#xD800; &amp"));
 }
 
 void MarkupTest::only_web_and_file_urls_are_openable() {

@@ -15,6 +15,11 @@ Compiler and build tools:
 sudo apt install g++ cmake ninja-build
 ```
 
+[Bazelisk](https://github.com/bazelbuild/bazelisk/releases), installed as `bazel`, for
+formatting (see [Formatting](#formatting)): the client builds with CMake, but the repository's
+formatter runs through Bazel, which also builds the server. It reads the Bazel version from
+`.bazelversion` and downloads it.
+
 Qt 6 and KDE Frameworks 6, for the KDE app (`qt/`):
 
 ```bash
@@ -52,6 +57,27 @@ sudo apt install kirigami-gallery qtcreator gammaray clazy
 The other dependencies (cgrapht, cpp-httplib, nlohmann/json, Catch2) are downloaded by CMake at
 configure time, pinned by checksum in `cmake/NccDependencies.cmake`. Configuring therefore needs
 network access the first time.
+
+### Formatting
+
+The C++ style for the whole repository is in [`.clang-format`](../.clang-format) at its root: braces
+on the same line, 4-space indents, namespace contents indented (nested ones too), `public:` /
+`private:` level with `class`, `case` indented inside `switch`, braces on every `if` and loop, lines
+up to 120 characters. Format before opening a pull request; a CI check (the Format workflow) fails
+one whose files differ. From the repository root (from a subdirectory, the commands cover only
+that directory):
+
+```bash
+bazel run //tools/format                # format every file in place
+bazel run //tools/format:format.check   # only check, as CI does
+```
+
+Bazel runs [rules_lint](https://github.com/aspect-build/rules_lint) with the clang-format pinned in
+`MODULE.bazel` (22.1.8, downloaded and checksum-verified on first use), so everyone formats with the
+same binary as CI, whatever clang-format the system has, if any. This covers the client too, although
+its build is CMake. Editors that format with clang-format (Qt Creator, CLion, clangd) read
+`.clang-format` but use their own clang-format; if it is not version 22, run the command above
+before committing.
 
 ## Build, test, run
 

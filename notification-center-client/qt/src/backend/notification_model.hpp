@@ -5,13 +5,13 @@
 #include <optional>
 #include <vector>
 
+#include <QtQml/qqmlregistration.h>
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QDate>
 #include <QHash>
 #include <QString>
 #include <QVariant>
-#include <QtQml/qqmlregistration.h>
 
 #include "notification_center_client/models.hpp"
 
@@ -81,16 +81,16 @@ namespace ncc::app {
             kAppNameRole,
             kSummaryRole,
             kBodyRole,
-            kCreatedAtRole,  // QDateTime, local time.
-            kGroupRole,      // day_group() of the creation day.
-            kIconSourceRole, // icon_source(): an icon name or file:// URL for Kirigami.Icon.
-            kStartsDayRole,  // First row of a day group (only when grouping by day).
-            kStartsAppRole,  // First row of an app group (only when grouping by app).
-            kAppCountRole,   // How many rows this row's app group has (0 when not grouping by app).
-            kEndsAppRole,    // Last row of an app group (only when grouping by app).
-            kOpensRole,      // describe() of its click_target(): what clicking it opens.
-            kBodyMarkupRole, // body_markup() of the body: safe StyledText for display.
-            kStatusRole,     // Its status in lower case: "open", "expired", "dismissed", "closed_by_app", ...
+            kCreatedAtRole,   // QDateTime, local time.
+            kGroupRole,       // day_group() of the creation day.
+            kIconSourceRole,  // icon_source(): an icon name or file:// URL for Kirigami.Icon.
+            kStartsDayRole,   // First row of a day group (only when grouping by day).
+            kStartsAppRole,   // First row of an app group (only when grouping by app).
+            kAppCountRole,    // How many rows this row's app group has (0 when not grouping by app).
+            kEndsAppRole,     // Last row of an app group (only when grouping by app).
+            kOpensRole,       // describe() of its click_target(): what clicking it opens.
+            kBodyMarkupRole,  // body_markup() of the body: safe StyledText for display.
+            kStatusRole,      // Its status in lower case: "open", "expired", "dismissed", "closed_by_app", ...
         };
         Q_ENUM(Role)
 

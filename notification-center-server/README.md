@@ -471,9 +471,30 @@ blocking the private bus on this machine; run them unsandboxed:
 bazel test //notification-center-server/... --spawn_strategy=local
 ```
 
+### Formatting
+
+The C++ style for the whole repository is in [`.clang-format`](../.clang-format) at its root: braces
+on the same line, 4-space indents, namespace contents indented (nested ones too), `public:` /
+`private:` level with `class`, `case` indented inside `switch`, braces on every `if` and loop, lines
+up to 120 characters. Format before opening a pull request; a CI check (the Format workflow) fails
+one whose files differ. From the repository root (from a subdirectory, the commands cover only
+that directory):
+
+```bash
+bazel run //tools/format                # format every file in place
+bazel run //tools/format:format.check   # only check, as CI does
+```
+
+Bazel runs [rules_lint](https://github.com/aspect-build/rules_lint) with the clang-format pinned in
+`MODULE.bazel` (22.1.8, downloaded and checksum-verified on first use), so everyone formats with the
+same binary as CI, whatever clang-format the system has, if any. This covers the client too, although
+its build is CMake. Editors that format with clang-format (Qt Creator, CLion, clangd) read
+`.clang-format` but use their own clang-format; if it is not version 22, run the command above
+before committing.
+
 ## Dependencies
 
-Declared in the repository's `MODULE.bazel` (Bazel Central Registry), except libsystemd:
+Declared in the repository's `MODULE.bazel` (Bazel Central Registry), except libsystemd and clang-format:
 
 | Dependency | Used for |
 |---|---|
@@ -484,6 +505,7 @@ Declared in the repository's `MODULE.bazel` (Bazel Central Registry), except lib
 | `glog` | Logging, to stderr (the terminal, or the journal under systemd). Each `Notify` call is logged with its D-Bus serial, its reply with the `dbus_id` and the stored notification id, and each `NotificationClosed` signal with the `dbus_id` and reason. |
 | libsystemd (system) | sd-bus for D-Bus, `sd_notify` for systemd. Linked from the system through `//third_party/libsystemd`, because the BCR `systemd` module's build cannot complete a D-Bus client connection. |
 | `catch2` | Tests. |
+| `aspect_rules_lint`, clang-format 22.1.8 | Formatting (`//tools/format`); development only. clang-format is LLVM's binary from PyPI, pinned by URL and checksum. `rules_go` is listed only to replace the Bazel-9-incompatible version rules_lint's dependencies ask for. |
 
 ## Source layout
 

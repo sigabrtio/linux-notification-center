@@ -1,0 +1,34 @@
+# The C++ style for both projects. Apply it with `bazel run //tools/format`, check with
+# `bazel run //tools/format:format.check` (what CI runs), from the repository root. Both use the
+# clang-format pinned in MODULE.bazel (22.1.8), so the result is the same on every machine.
+Language: Cpp
+BasedOnStyle: Google
+Standard: c++20
+ColumnLimit: 120
+
+# Braces on the same line, for classes, functions, control statements and namespaces alike.
+BreakBeforeBraces: Attach
+InsertBraces: true
+
+# 4 spaces everywhere; namespace contents indented, nested namespaces too.
+IndentWidth: 4
+ContinuationIndentWidth: 4
+NamespaceIndentation: All
+FixNamespaceComments: false
+# public: / private: level with `class`, members one indent in.
+AccessModifierOffset: -4
+# `case` one indent inside `switch`, its statements one more.
+IndentCaseLabels: true
+
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+
+PointerAlignment: Left
+DerivePointerAlignment: false
+SpacesBeforeTrailingComments: 2
+
+# Keep the include groups as written (own header, system, third-party, project); sort within each.
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive

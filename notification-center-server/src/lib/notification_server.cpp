@@ -17,8 +17,8 @@
 #include <string_view>
 #include <vector>
 
-#include <httplib.h>
 #include <glog/logging.h>
+#include <httplib.h>
 #include <nlohmann/json.hpp>
 
 #include "notification_center/version.hpp"
@@ -196,7 +196,7 @@ namespace {
                                      " bytes: " + socket_path);
         }
 
-        struct stat st {};
+        struct stat st{};
         if (::lstat(socket_path.c_str(), &st) != 0) {
             if (errno == ENOENT) {
                 return;
@@ -293,14 +293,12 @@ void nc::NotificationCenterServer::start() {
         res.set_header("X-Total-Count", std::to_string(total));
         send_json(res, 200, body);
     };
-    server->Get("/v1/notifications", [list](const httplib::Request& req, httplib::Response& res) {
-        list(req, res, std::nullopt);
-    });
+    server->Get("/v1/notifications",
+                [list](const httplib::Request& req, httplib::Response& res) { list(req, res, std::nullopt); });
     // httplib matches the decoded path, so the app name arrives decoded ("Telegram%20Desktop" is
     // "Telegram Desktop"); (.+) also takes names with a slash in them.
-    server->Get(R"(/v1/notifications/(.+))", [list](const httplib::Request& req, httplib::Response& res) {
-        list(req, res, req.matches[1].str());
-    });
+    server->Get(R"(/v1/notifications/(.+))",
+                [list](const httplib::Request& req, httplib::Response& res) { list(req, res, req.matches[1].str()); });
 
     // The apps that have sent notifications, alphabetical, with counts for each.
     server->Get("/v1/apps", [this](const httplib::Request&, httplib::Response& res) {
@@ -331,8 +329,9 @@ void nc::NotificationCenterServer::start() {
             return;
         }
         if (dismissal->conflict) {
-            send_error(res, 409, "notification " + std::to_string(*id) + " was replaced since updated_at " +
-                                     std::to_string(*updated_at) + "; nothing changed");
+            send_error(res, 409,
+                       "notification " + std::to_string(*id) + " was replaced since updated_at " +
+                           std::to_string(*updated_at) + "; nothing changed");
             return;
         }
         LOG(INFO) << "API: dismissed notification id " << *id << " (" << dismissal->dismissed << " changed)";
@@ -354,7 +353,8 @@ void nc::NotificationCenterServer::start() {
         }
         for (const nc::NotificationStatus status : filter.statuses) {
             if (status != nc::NotificationStatus::kOpen && status != nc::NotificationStatus::kExpired) {
-                send_error(res, 400, "'status' may only include open and expired: only unread notifications can be dismissed");
+                send_error(res, 400,
+                           "'status' may only include open and expired: only unread notifications can be dismissed");
                 return;
             }
         }
@@ -370,8 +370,9 @@ void nc::NotificationCenterServer::start() {
     server->Patch("/v1/notifications", [this](const httplib::Request& req, httplib::Response& res) {
         const nlohmann::json body = nlohmann::json::parse(req.body, nullptr, false);
         if (!body.is_array()) {
-            send_error(res, 400, "body must be [{\"notification_id\": id, \"status\": \"DISMISSED\", \"updated_at\": T}, ...]"
-                                 " (updated_at optional)");
+            send_error(res, 400,
+                       "body must be [{\"notification_id\": id, \"status\": \"DISMISSED\", \"updated_at\": T}, ...]"
+                       " (updated_at optional)");
             return;
         }
         if (body.size() > kMaxStatusUpdates) {
@@ -380,7 +381,8 @@ void nc::NotificationCenterServer::start() {
         }
         std::vector<nc::StatusUpdate> updates;
         for (const auto& entry : body) {
-            if (!entry.is_object() || !entry.contains("notification_id") || !entry["notification_id"].is_number_integer()) {
+            if (!entry.is_object() || !entry.contains("notification_id") ||
+                !entry["notification_id"].is_number_integer()) {
                 send_error(res, 400, "each update needs an integer 'notification_id'");
                 return;
             }
@@ -404,8 +406,9 @@ void nc::NotificationCenterServer::start() {
         const nc::BatchUpdateResult result = repository.batch_update_status(updates);
         if (!result.conflicts.empty()) {
             // All or nothing: the client refreshes and decides again.
-            send_json(res, 409, {{"error", "some notifications were replaced since updated_at; nothing changed"},
-                                 {"conflicts", result.conflicts}});
+            send_json(res, 409,
+                      {{"error", "some notifications were replaced since updated_at; nothing changed"},
+                       {"conflicts", result.conflicts}});
             return;
         }
         LOG(INFO) << "API: batch status update of " << updates.size() << " entries changed " << result.updated;

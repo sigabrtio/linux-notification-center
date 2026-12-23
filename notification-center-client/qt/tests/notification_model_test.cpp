@@ -23,8 +23,18 @@ namespace {
     }
 
     ncc::Notification notification(std::int64_t id, const std::string& app, std::int64_t created_at) {
-        return ncc::Notification{id, static_cast<std::uint32_t>(id), app, "summary " + std::to_string(id), "body",
-                                 created_at, ncc::NotificationStatus::kOpen, "", "", created_at, {}, {}};
+        return ncc::Notification{id,
+                                 static_cast<std::uint32_t>(id),
+                                 app,
+                                 "summary " + std::to_string(id),
+                                 "body",
+                                 created_at,
+                                 ncc::NotificationStatus::kOpen,
+                                 "",
+                                 "",
+                                 created_at,
+                                 {},
+                                 {}};
     }
 
     // Today at 1:00 + id minutes: later ids are newer.
@@ -43,7 +53,8 @@ namespace {
     std::vector<std::int64_t> ids(const ncc::app::NotificationModel& model) {
         std::vector<std::int64_t> result;
         for (int row = 0; row < model.rowCount(QModelIndex()); ++row) {
-            result.push_back(model.data(model.index(row), ncc::app::NotificationModel::kNotificationIdRole).toLongLong());
+            result.push_back(
+                model.data(model.index(row), ncc::app::NotificationModel::kNotificationIdRole).toLongLong());
         }
         return result;
     }
@@ -54,7 +65,8 @@ namespace {
         QStringList result;
         for (int row = 0; row < model.rowCount(QModelIndex()); ++row) {
             const QModelIndex index = model.index(row);
-            QString line = QString::number(model.data(index, ncc::app::NotificationModel::kNotificationIdRole).toLongLong());
+            QString line =
+                QString::number(model.data(index, ncc::app::NotificationModel::kNotificationIdRole).toLongLong());
             if (model.data(index, ncc::app::NotificationModel::kStartsDayRole).toBool()) {
                 line += QStringLiteral(" D:") + model.data(index, ncc::app::NotificationModel::kGroupRole).toString();
             }
@@ -86,8 +98,9 @@ namespace {
                                      lines.insert(row, read(row));
                                  }
                              });
-            QObject::connect(&model, &QAbstractItemModel::rowsRemoved, &model,
-                             [this](const QModelIndex&, int first, int last) { lines.remove(first, last - first + 1); });
+            QObject::connect(
+                &model, &QAbstractItemModel::rowsRemoved, &model,
+                [this](const QModelIndex&, int first, int last) { lines.remove(first, last - first + 1); });
             QObject::connect(&model, &QAbstractItemModel::rowsMoved, &model,
                              [this](const QModelIndex&, int start, int end, const QModelIndex&, int destination) {
                                  QVERIFY(start == end);  // The model moves one row at a time.
@@ -103,9 +116,7 @@ namespace {
                              [this, &model]() { lines = layout(model); });
         }
 
-        const QStringList& seen() const {
-            return lines;
-        }
+        const QStringList& seen() const { return lines; }
     };
 
     QList<int> group_roles() {
@@ -136,8 +147,8 @@ private Q_SLOTS:
 void NotificationModelTest::exposes_every_field_under_its_role_name() {
     std::unique_ptr<ncc::app::NotificationModel> model(make_model(ncc::app::Grouping::kByApp));
     QAbstractItemModelTester tester(model.get(), QAbstractItemModelTester::FailureReportingMode::QtTest);
-    model->update({ncc::Notification{7, 54, "mail", "New message", "Hi", at(kToday, 9), ncc::NotificationStatus::kOpen,
-                                     "", "", 0, {}, {}}});
+    model->update({ncc::Notification{
+        7, 54, "mail", "New message", "Hi", at(kToday, 9), ncc::NotificationStatus::kOpen, "", "", 0, {}, {}}});
 
     const QModelIndex row = model->index(0);
     const auto names = model->roleNames();

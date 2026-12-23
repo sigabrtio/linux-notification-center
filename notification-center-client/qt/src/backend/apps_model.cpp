@@ -28,7 +28,8 @@ QVariant ncc::app::AppsModel::data(const QModelIndex& index, int role) const {
         case kAppNameRole:
             return QString::fromStdString(app.app_name);
         case kIconSourceRole:
-            return ncc::app::icon_source(QString::fromStdString(app.app_icon), QString::fromStdString(app.desktop_entry),
+            return ncc::app::icon_source(QString::fromStdString(app.app_icon),
+                                         QString::fromStdString(app.desktop_entry),
                                          QString::fromStdString(app.app_name));
         case kUnreadCountRole:
             return clamped(app.open + app.expired);
@@ -50,7 +51,8 @@ QHash<int, QByteArray> ncc::app::AppsModel::roleNames() const {
 
 void ncc::app::AppsModel::update(const std::vector<ncc::App>& latest) {
     std::vector<ncc::App> shown;
-    std::copy_if(latest.begin(), latest.end(), std::back_inserter(shown), [](const ncc::App& app) { return app.total > 0; });
+    std::copy_if(latest.begin(), latest.end(), std::back_inserter(shown),
+                 [](const ncc::App& app) { return app.total > 0; });
 
     const bool same_apps = std::equal(shown.begin(), shown.end(), apps.begin(), apps.end(),
                                       [](const ncc::App& a, const ncc::App& b) { return a.app_name == b.app_name; });

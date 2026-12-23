@@ -4,10 +4,10 @@
 #include <optional>
 #include <vector>
 
+#include <QtQml/qqmlregistration.h>
 #include <QDate>
 #include <QObject>
 #include <QString>
-#include <QtQml/qqmlregistration.h>
 
 #include "notification_center_client/models.hpp"
 #include "notification_model.hpp"

@@ -57,7 +57,8 @@ nc::SqliteWrapper::~SqliteWrapper() {
     sqlite3_close(db);  // No-op on nullptr.
 }
 
-cgrapht::Result<nc::Statement, nc::SqliteError> nc::SqliteWrapper::prepare_single(const std::string& query_str, const nc::SqliteParams& params) {
+cgrapht::Result<nc::Statement, nc::SqliteError> nc::SqliteWrapper::prepare_single(const std::string& query_str,
+                                                                                  const nc::SqliteParams& params) {
     using PrepareResult = cgrapht::Result<nc::Statement, nc::SqliteError>;
     if (db == nullptr) {
         return PrepareResult::error(nc::SqliteError::CONNECTION_ERROR);
@@ -101,7 +102,8 @@ cgrapht::Result<nc::Statement, nc::SqliteError> nc::SqliteWrapper::prepare_singl
     return PrepareResult::success(std::move(stmt));
 }
 
-cgrapht::Result<std::uint64_t, nc::SqliteError> nc::SqliteWrapper::update(const std::string& query_str, const nc::SqliteParams& params) {
+cgrapht::Result<std::uint64_t, nc::SqliteError> nc::SqliteWrapper::update(const std::string& query_str,
+                                                                          const nc::SqliteParams& params) {
     using UpdateResult = cgrapht::Result<std::uint64_t, nc::SqliteError>;
     const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (db == nullptr) {

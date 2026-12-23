@@ -54,17 +54,27 @@ QString ncc::app::decode_entities(const QString& text) {
             }
         } else {
             static const QHash<QString, QString> named = {
-                {QStringLiteral("amp"), QStringLiteral("&")},   {QStringLiteral("lt"), QStringLiteral("<")},
-                {QStringLiteral("gt"), QStringLiteral(">")},    {QStringLiteral("quot"), QStringLiteral("\"")},
-                {QStringLiteral("apos"), QStringLiteral("'")},  {QStringLiteral("nbsp"), QString(QChar(0x00A0))},
+                {QStringLiteral("amp"), QStringLiteral("&")},
+                {QStringLiteral("lt"), QStringLiteral("<")},
+                {QStringLiteral("gt"), QStringLiteral(">")},
+                {QStringLiteral("quot"), QStringLiteral("\"")},
+                {QStringLiteral("apos"), QStringLiteral("'")},
+                {QStringLiteral("nbsp"), QString(QChar(0x00A0))},
                 // Common in text from web pages, though the spec only promises the ones above.
-                {QStringLiteral("mdash"), QString(QChar(0x2014))},  {QStringLiteral("ndash"), QString(QChar(0x2013))},
-                {QStringLiteral("hellip"), QString(QChar(0x2026))}, {QStringLiteral("middot"), QString(QChar(0x00B7))},
-                {QStringLiteral("bull"), QString(QChar(0x2022))},   {QStringLiteral("copy"), QString(QChar(0x00A9))},
-                {QStringLiteral("reg"), QString(QChar(0x00AE))},    {QStringLiteral("trade"), QString(QChar(0x2122))},
-                {QStringLiteral("euro"), QString(QChar(0x20AC))},   {QStringLiteral("lsquo"), QString(QChar(0x2018))},
-                {QStringLiteral("rsquo"), QString(QChar(0x2019))},  {QStringLiteral("ldquo"), QString(QChar(0x201C))},
-                {QStringLiteral("rdquo"), QString(QChar(0x201D))},  {QStringLiteral("laquo"), QString(QChar(0x00AB))},
+                {QStringLiteral("mdash"), QString(QChar(0x2014))},
+                {QStringLiteral("ndash"), QString(QChar(0x2013))},
+                {QStringLiteral("hellip"), QString(QChar(0x2026))},
+                {QStringLiteral("middot"), QString(QChar(0x00B7))},
+                {QStringLiteral("bull"), QString(QChar(0x2022))},
+                {QStringLiteral("copy"), QString(QChar(0x00A9))},
+                {QStringLiteral("reg"), QString(QChar(0x00AE))},
+                {QStringLiteral("trade"), QString(QChar(0x2122))},
+                {QStringLiteral("euro"), QString(QChar(0x20AC))},
+                {QStringLiteral("lsquo"), QString(QChar(0x2018))},
+                {QStringLiteral("rsquo"), QString(QChar(0x2019))},
+                {QStringLiteral("ldquo"), QString(QChar(0x201C))},
+                {QStringLiteral("rdquo"), QString(QChar(0x201D))},
+                {QStringLiteral("laquo"), QString(QChar(0x00AB))},
                 {QStringLiteral("raquo"), QString(QChar(0x00BB))},
             };
             // Names are case-sensitive in HTML, but &AMP; and the like are common enough.
@@ -109,8 +119,8 @@ QString ncc::app::body_markup(const QString& body) {
                 const QUrl url = openable_url(decode_entities(attribute(attributes, QStringLiteral("href"))), false);
                 in_link = url.isValid();
                 if (in_link) {
-                    markup += QStringLiteral("<a href=\"") + url.toString(QUrl::FullyEncoded).toHtmlEscaped()
-                              + QStringLiteral("\">");
+                    markup += QStringLiteral("<a href=\"") + url.toString(QUrl::FullyEncoded).toHtmlEscaped() +
+                              QStringLiteral("\">");
                 }
             }
         } else if (name == QStringLiteral("img") && !closing) {

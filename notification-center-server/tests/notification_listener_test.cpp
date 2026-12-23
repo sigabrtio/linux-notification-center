@@ -12,8 +12,8 @@
 #include <stdlib.h>
 #include <systemd/sd-bus.h>
 
-#include "dbus_test_util.hpp"
 #include <nlohmann/json.hpp>
+#include "dbus_test_util.hpp"
 
 #include "notification_center/notification.hpp"
 
@@ -134,7 +134,7 @@ TEST_CASE("Listener stores notifications sent on the session bus") {
 
     SECTION("the app icon and desktop-entry hint are stored") {
         REQUIRE(nc_test::send_notification_with_icon(client, "Discover", "Updates", "system-software-update",
-                                                      "org.kde.discover", true, nullptr) == 42);
+                                                     "org.kde.discover", true, nullptr) == 42);
         REQUIRE(wait_until([&] { return open_notifications(repository).size() == 1; }, 5s));
         const auto stored = open_notifications(repository).at(0);
         CHECK(stored.app_icon == "system-software-update");
@@ -144,10 +144,10 @@ TEST_CASE("Listener stores notifications sent on the session bus") {
 
     SECTION("an image-path hint takes the place of app_icon") {
         REQUIRE(nc_test::send_notification_with_icon(client, "mail", "with image", "ignored-icon", nullptr, true,
-                                                      "mail-unread") == 42);
+                                                     "mail-unread") == 42);
         REQUIRE(wait_until([&] { return open_notifications(repository).size() == 1; }, 5s));
         const auto stored = open_notifications(repository).at(0);
-        CHECK(stored.app_icon == "ignored-icon");  // Stored as sent...
+        CHECK(stored.app_icon == "ignored-icon");            // Stored as sent...
         CHECK(nc::effective_icon(stored) == "mail-unread");  // ...but the hint is what to show.
     }
 
@@ -176,7 +176,8 @@ TEST_CASE("Listener stores notifications sent on the session bus") {
 
     SECTION("a notification the server rejects is not stored") {
         REQUIRE(send_notification(client, "x", "reject", "") == 0);
-        REQUIRE(send_notification(client, "x", "accepted", "") == 42);  // Marker: once this arrives, the reject was processed.
+        REQUIRE(send_notification(client, "x", "accepted", "") ==
+                42);  // Marker: once this arrives, the reject was processed.
 
         REQUIRE(wait_until([&] { return open_notifications(repository).size() == 1; }, 5s));
         std::this_thread::sleep_for(100ms);

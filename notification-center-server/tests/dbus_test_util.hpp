@@ -9,10 +9,10 @@
 #include <functional>
 #include <future>
 #include <mutex>
-#include <utility>
-#include <vector>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <sys/types.h>
 
@@ -75,7 +75,7 @@ namespace nc_test {
         std::uint32_t next_id_ = 42;
         std::mutex closes_mutex_;
         std::vector<std::pair<std::uint32_t, std::uint32_t>> closes_;  // (id, reason) waiting to be sent.
-        std::vector<std::uint32_t> close_calls_;                         // Guarded by closes_mutex_ too.
+        std::vector<std::uint32_t> close_calls_;                       // Guarded by closes_mutex_ too.
         std::thread thread_;
     };
 
@@ -83,7 +83,8 @@ namespace nc_test {
     std::uint32_t send_notification(sd_bus* client, const char* app_name, const char* summary, const char* body);
 
     // Like send_notification, updating notification replaces_id.
-    std::uint32_t send_replacement(sd_bus* client, std::uint32_t replaces_id, const char* app_name, const char* summary);
+    std::uint32_t send_replacement(sd_bus* client, std::uint32_t replaces_id, const char* app_name,
+                                   const char* summary);
 
     // Sends a notification with actions {"default", "Open"} and a hint of every shape: "urgency"
     // (byte), "category" (string), "x" (int32), "resident" (bool), "image-data" (the spec's

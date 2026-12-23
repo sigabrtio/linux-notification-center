@@ -36,16 +36,16 @@ namespace ncc {
 
     // A notification as returned by the server's API.
     struct Notification {
-        std::int64_t id = 0;           // Server database id: use it to dismiss.
-        std::uint32_t dbus_id = 0;     // Id the desktop notification server assigned.
+        std::int64_t id = 0;        // Server database id: use it to dismiss.
+        std::uint32_t dbus_id = 0;  // Id the desktop notification server assigned.
         std::string app_name;
         std::string summary;
         std::string body;
-        std::int64_t created_at = 0;   // Unix epoch seconds.
+        std::int64_t created_at = 0;  // Unix epoch seconds.
         NotificationStatus status = NotificationStatus::kOpen;
-        std::string app_icon;          // As the app sent it: icon name, absolute path or file:// URI; may be empty.
-        std::string desktop_entry;     // The app's .desktop file name without ".desktop"; may be empty.
-        std::int64_t updated_at = 0;   // When an update (replaces_id) last changed it; created_at if never.
+        std::string app_icon;         // As the app sent it: icon name, absolute path or file:// URI; may be empty.
+        std::string desktop_entry;    // The app's .desktop file name without ".desktop"; may be empty.
+        std::int64_t updated_at = 0;  // When an update (replaces_id) last changed it; created_at if never.
         std::vector<StatusChange> status_history;  // Newest first.
         std::vector<std::string> urls;  // Files or pages it is about (the x-kde-urls hint), as the app sent them.
 
@@ -66,13 +66,13 @@ namespace ncc {
     // An app that has sent notifications (GET /v1/apps), with counts of its notifications.
     struct App {
         std::string app_name;
-        std::string app_icon;          // As the app last sent it (icon name, path or file:// URI); may be empty.
-        std::string desktop_entry;     // Its .desktop file name without ".desktop"; may be empty.
+        std::string app_icon;            // As the app last sent it (icon name, path or file:// URI); may be empty.
+        std::string desktop_entry;       // Its .desktop file name without ".desktop"; may be empty.
         std::int64_t first_seen_at = 0;  // Unix seconds of its first notification.
         std::int64_t last_seen_at = 0;   // Of its latest one.
-        std::uint64_t total = 0;       // Its notifications stored now (0 once its history is cleared).
-        std::uint64_t open = 0;        // Of those, OPEN.
-        std::uint64_t expired = 0;     // Of those, EXPIRED.
+        std::uint64_t total = 0;         // Its notifications stored now (0 once its history is cleared).
+        std::uint64_t open = 0;          // Of those, OPEN.
+        std::uint64_t expired = 0;       // Of those, EXPIRED.
 
         bool operator==(const App&) const = default;
     };
@@ -110,10 +110,10 @@ namespace ncc {
     };
 
     enum class ErrorKind {
-        kNoSocketPath,    // The socket path could not be determined (e.g. XDG_RUNTIME_DIR unset).
-        kConnection,      // Could not reach the server (not running, socket missing, timeout).
-        kServer,          // The server answered with an HTTP error; see http_status and message.
-        kProtocol,        // The server answered, but not with what the API promises.
+        kNoSocketPath,  // The socket path could not be determined (e.g. XDG_RUNTIME_DIR unset).
+        kConnection,    // Could not reach the server (not running, socket missing, timeout).
+        kServer,        // The server answered with an HTTP error; see http_status and message.
+        kProtocol,      // The server answered, but not with what the API promises.
     };
 
     std::string_view to_string(ErrorKind kind);

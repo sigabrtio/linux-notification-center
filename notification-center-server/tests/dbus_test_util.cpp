@@ -14,7 +14,6 @@
 #include <stdexcept>
 #include <vector>
 
-
 bool nc_test::wait_until(const std::function<bool()>& condition, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
@@ -32,8 +31,8 @@ bool nc_test::dbus_daemon_available() {
 
 sd_bus* nc_test::connect(const std::string& address) {
     sd_bus* bus = nullptr;
-    if (sd_bus_new(&bus) < 0 || sd_bus_set_address(bus, address.c_str()) < 0 ||
-        sd_bus_set_bus_client(bus, 1) < 0 || sd_bus_start(bus) < 0) {
+    if (sd_bus_new(&bus) < 0 || sd_bus_set_address(bus, address.c_str()) < 0 || sd_bus_set_bus_client(bus, 1) < 0 ||
+        sd_bus_start(bus) < 0) {
         sd_bus_unref(bus);
         throw std::runtime_error("cannot connect to " + address);
     }
@@ -50,16 +49,19 @@ nc_test::PrivateBus::PrivateBus() {
     address_ = "unix:path=" + socket;
 
     std::string address_arg = "--address=" + address_;
-    std::vector<char*> argv = {const_cast<char*>("dbus-daemon"), const_cast<char*>("--session"),
-                               const_cast<char*>("--nofork"), const_cast<char*>("--nopidfile"),
-                               address_arg.data(), nullptr};
+    std::vector<char*> argv = {const_cast<char*>("dbus-daemon"),
+                               const_cast<char*>("--session"),
+                               const_cast<char*>("--nofork"),
+                               const_cast<char*>("--nopidfile"),
+                               address_arg.data(),
+                               nullptr};
     if (posix_spawnp(&pid_, "dbus-daemon", nullptr, nullptr, argv.data(), environ) != 0) {
         pid_ = -1;
         throw std::runtime_error("cannot start dbus-daemon");
     }
     const bool up = nc_test::wait_until(
         [&] {
-            struct stat st {};
+            struct stat st{};
             return ::stat(socket.c_str(), &st) == 0;
         },
         std::chrono::seconds(5));
@@ -182,8 +184,8 @@ std::uint32_t nc_test::send_notification(sd_bus* client, const char* app_name, c
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message* reply = nullptr;
     const int r = sd_bus_call_method(client, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-                                     "org.freedesktop.Notifications", "Notify", &error, &reply,
-                                     "susssasa{sv}i", app_name, 0u, "", summary, body, 0, 0, -1);
+                                     "org.freedesktop.Notifications", "Notify", &error, &reply, "susssasa{sv}i",
+                                     app_name, 0u, "", summary, body, 0, 0, -1);
     sd_bus_error_free(&error);
     if (r < 0) {
         return 0;
@@ -198,9 +200,8 @@ std::uint32_t nc_test::send_notification_with_icon(sd_bus* client, const char* a
                                                    const char* app_icon, const char* desktop_entry,
                                                    bool desktop_entry_is_string, const char* image_path) {
     sd_bus_message* call = nullptr;
-    if (sd_bus_message_new_method_call(client, &call, "org.freedesktop.Notifications",
-                                       "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-                                       "Notify") < 0) {
+    if (sd_bus_message_new_method_call(client, &call, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                                       "org.freedesktop.Notifications", "Notify") < 0) {
         return 0;
     }
     bool built = sd_bus_message_append(call, "susssas", app_name, 0u, app_icon, summary, "", 0) >= 0 &&
@@ -235,8 +236,8 @@ std::uint32_t nc_test::send_replacement(sd_bus* client, std::uint32_t replaces_i
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message* reply = nullptr;
     const int r = sd_bus_call_method(client, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-                                     "org.freedesktop.Notifications", "Notify", &error, &reply,
-                                     "susssasa{sv}i", app_name, replaces_id, "", summary, "", 0, 0, -1);
+                                     "org.freedesktop.Notifications", "Notify", &error, &reply, "susssasa{sv}i",
+                                     app_name, replaces_id, "", summary, "", 0, 0, -1);
     sd_bus_error_free(&error);
     if (r < 0) {
         return 0;
@@ -249,9 +250,8 @@ std::uint32_t nc_test::send_replacement(sd_bus* client, std::uint32_t replaces_i
 
 std::uint32_t nc_test::send_rich_notification(sd_bus* client) {
     sd_bus_message* call = nullptr;
-    if (sd_bus_message_new_method_call(client, &call, "org.freedesktop.Notifications",
-                                       "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-                                       "Notify") < 0) {
+    if (sd_bus_message_new_method_call(client, &call, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                                       "org.freedesktop.Notifications", "Notify") < 0) {
         return 0;
     }
     const std::uint8_t pixels[12] = {};
