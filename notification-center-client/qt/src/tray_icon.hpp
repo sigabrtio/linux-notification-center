@@ -1,13 +1,12 @@
 #pragma once
 
+#include <KStatusNotifierItem>
 #include <QObject>
+#include <QWindow>
 
-class KStatusNotifierItem;
-class QWindow;
+#include "backend/notification_backend.hpp"
 
 namespace ncc::app {
-
-    class NotificationBackend;
 
     // The app's system tray icon (a StatusNotifierItem, as Plasma's tray expects).
     //

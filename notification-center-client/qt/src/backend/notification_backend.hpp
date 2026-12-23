@@ -3,8 +3,11 @@
 #include <cstdint>
 #include <vector>
 
+#include <KJob>
+#include <QJSEngine>
 #include <QList>
 #include <QObject>
+#include <QQmlEngine>
 #include <QString>
 #include <QTimer>
 #include <QtQml/QQmlListProperty>
@@ -12,10 +15,6 @@
 
 #include "apps_model.hpp"
 #include "notification_section.hpp"
-
-class KJob;
-class QQmlEngine;
-class QJSEngine;
 
 namespace ncc::app {
 

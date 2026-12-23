@@ -14,7 +14,6 @@
 #include <stdexcept>
 #include <vector>
 
-extern char** environ;
 
 bool nc_test::wait_until(const std::function<bool()>& condition, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
