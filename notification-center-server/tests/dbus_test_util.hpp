@@ -16,9 +16,9 @@
 
 #include <sys/types.h>
 
-struct sd_bus;
-struct sd_bus_message;
-struct sd_bus_error;
+// Included, not forward-declared: systemd before 256 declares sd_bus_error as a typedef of an
+// unnamed struct, which a `struct sd_bus_error;` declaration conflicts with.
+#include <systemd/sd-bus.h>
 
 namespace nc_test {
 

@@ -10,13 +10,10 @@
 #include <string_view>
 #include <thread>
 
+#include <httplib.h>
+#include <systemd/sd-bus.h>
+
 #include "notification_center/sqlite_wrapper.hpp"
-
-struct sd_bus;
-
-namespace httplib {
-    class Server;
-}
 
 namespace nc {
 

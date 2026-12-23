@@ -1,0 +1,84 @@
+# Runs every test, server and client, on each pull request (opened, pushed to, reopened) and on
+# main. The two jobs are required checks on main (the "Require pull requests on main" ruleset), so
+# a pull request can only merge once both pass.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]  # Also saves the Bazel caches, which pull requests then reuse.
+  workflow_dispatch:
+
+# A newer push to the same pull request cancels the run still going for the older one.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # libsystemd-dev: sd-bus (third_party/libsystemd). dbus-daemon: the bus tests start a
+      # private one, and are skipped without it. g++-14: closer to what development uses (15) than
+      # 24.04's default 13, with fuller C++20 library support.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsystemd-dev dbus-daemon g++-14
+
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-server
+          repository-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+
+      # Bazel's version comes from .bazelversion. Unsandboxed, as the README says for the private
+      # bus tests. --keep_going: report every failure in one run, not just the first.
+      - name: Test
+        run: >
+          bazel test //notification-center-server/...
+          --repo_env=CC=gcc-14
+          --spawn_strategy=local
+          --keep_going
+
+  client:
+    name: Client tests
+    runs-on: ubuntu-24.04
+    # Qt 6.8+ and KF6 (Kirigami, KIO, ...) are not packaged for 24.04: build on 26.04.
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen  # No display in CI.
+    steps:
+      # Before checkout, so it can use git. The packages are the client README's.
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates g++ cmake ninja-build \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools extra-cmake-modules \
+            libkirigami-dev kirigami-addons-dev libkf6coreaddons-dev libkf6i18n-dev libkf6config-dev \
+            libkf6dbusaddons-dev libkf6statusnotifieritem-dev libkf6kio-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Configure
+        working-directory: notification-center-client
+        run: cmake --preset debug
+
+      - name: Build
+        working-directory: notification-center-client
+        run: cmake --build --preset debug
+
+      - name: Test
+        working-directory: notification-center-client
+        run: ctest --preset debug -j"$(nproc)"
