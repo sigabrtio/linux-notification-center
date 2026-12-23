@@ -22,11 +22,11 @@
 #include <KLocalizedString>
 #include <KService>
 
+#include "backend/click_target.hpp"
+#include "backend/markup.hpp"
 #include "notification_center_client/client.hpp"
 #include "notification_center_client/socket_path.hpp"
 #include "notification_center_config.h"
-#include "backend/click_target.hpp"
-#include "backend/markup.hpp"
 
 // File-local helpers (internal linkage). The functions here run on worker threads: they only
 // touch their arguments, and hand back plain values to the UI thread.
@@ -46,8 +46,7 @@ namespace {
         const char* day;
     };
     constexpr SectionKey kOverview[] = {
-        {"live", ""},
-        {"expired", "today"},   {"expired", "yesterday"},   {"expired", "older"},
+        {"live", ""},           {"expired", "today"},       {"expired", "yesterday"}, {"expired", "older"},
         {"dismissed", "today"}, {"dismissed", "yesterday"}, {"dismissed", "older"},
     };
 
@@ -67,7 +66,7 @@ namespace {
     struct RefreshOutcome {
         std::uint64_t generation = 0;  // The backend's generation when the refresh started.
         bool ok = false;
-        QString version;               // Only fetched when (re)connecting.
+        QString version;  // Only fetched when (re)connecting.
         QString error;
         std::vector<ncc::NotificationPage> pages;  // One per query, in order.
         std::vector<ncc::App> apps;                // Only fetched when asked for.
@@ -88,8 +87,9 @@ namespace {
             outcome.version = QString::fromStdString(ping.get_ok().version);
         }
         for (const Query& query : queries) {
-            const auto page = query.app ? client.list_app_notifications(*query.app, query.filter, query.offset, query.limit)
-                                        : client.list_notifications(query.filter, query.offset, query.limit);
+            const auto page = query.app
+                                  ? client.list_app_notifications(*query.app, query.filter, query.offset, query.limit)
+                                  : client.list_notifications(query.filter, query.offset, query.limit);
             if (!page.is_ok()) {
                 outcome.error = QString::fromStdString(page.get_error().message);
                 return outcome;
@@ -128,7 +128,8 @@ namespace {
             return QString();
         }
         if (result.get_error().kind == ncc::ErrorKind::kServer && result.get_error().http_status == 409) {
-            return QStringLiteral("The notification changed before it could be dismissed; it is shown again with its new content.");
+            return QStringLiteral(
+                "The notification changed before it could be dismissed; it is shown again with its new content.");
         }
         return QString::fromStdString(result.get_error().message);
     }
@@ -191,8 +192,7 @@ ncc::app::NotificationBackend::NotificationBackend(QObject* parent)
     poll_timer.start();
 }
 
-ncc::app::NotificationBackend* ncc::app::NotificationBackend::create(QQmlEngine* qml_engine,
-                                                                    QJSEngine* js_engine) {
+ncc::app::NotificationBackend* ncc::app::NotificationBackend::create(QQmlEngine* qml_engine, QJSEngine* js_engine) {
     Q_UNUSED(qml_engine);
     Q_UNUSED(js_engine);
     return new ncc::app::NotificationBackend(nullptr);
@@ -352,8 +352,8 @@ void ncc::app::NotificationBackend::refresh() {
     } else {
         if (view == View::kCategory || view == View::kApp) {
             Query browsed{*ncc::app::section_filter(browser_section.category(), browser_section.day(), today),
-                          static_cast<std::uint64_t>(page) * kBrowserPageSize, static_cast<std::uint64_t>(kBrowserPageSize),
-                          std::nullopt};
+                          static_cast<std::uint64_t>(page) * kBrowserPageSize,
+                          static_cast<std::uint64_t>(kBrowserPageSize), std::nullopt};
             if (view == View::kApp) {
                 browsed.app = browser_section.app_name().toStdString();
             }
@@ -393,8 +393,8 @@ void ncc::app::NotificationBackend::refresh() {
                 // The browsed page (if any) comes first, then the three counts.
                 const std::size_t first_count = browsing ? 1 : 0;
                 const auto count = [&outcome, first_count](std::size_t i) {
-                    return static_cast<int>(std::min<std::uint64_t>(outcome.pages[first_count + i].total,
-                                                                    std::numeric_limits<int>::max()));
+                    return static_cast<int>(
+                        std::min<std::uint64_t>(outcome.pages[first_count + i].total, std::numeric_limits<int>::max()));
                 };
                 set_counts(count(0), count(1), count(2));  // In kCategories' order.
                 const auto newest = [&outcome, first_count](std::size_t i) {
@@ -419,7 +419,8 @@ void ncc::app::NotificationBackend::refresh() {
                 clear_lists();  // Unknown while disconnected; the page says why.
             }
 
-            const QString new_version = outcome.ok ? (outcome.version.isEmpty() ? version : outcome.version) : QString();
+            const QString new_version =
+                outcome.ok ? (outcome.version.isEmpty() ? version : outcome.version) : QString();
             if (outcome.ok == is_connected && new_version == version && outcome.error == error) {
                 return;  // Nothing changed: don't make QML re-evaluate bindings every poll.
             }
@@ -512,7 +513,8 @@ void ncc::app::NotificationBackend::dismiss(qint64 id) {
         } else {
             set_counts(live_total, std::max(0, expired_total - 1), dismissed_total + 1);
         }
-        run_action([socket = path.toStdString(), id, updated_at]() { return dismiss_on_server(socket, id, updated_at); });
+        run_action(
+            [socket = path.toStdString(), id, updated_at]() { return dismiss_on_server(socket, id, updated_at); });
         return;
     }
     // What the user was shown, before the row goes.
@@ -542,7 +544,8 @@ void ncc::app::NotificationBackend::dismiss(qint64 id) {
 }
 
 void ncc::app::NotificationBackend::markAllRead(const QString& category, const QString& day) {
-    if (path.isEmpty() || (category != QStringLiteral("live") && category != QStringLiteral("expired") && !category.isEmpty())) {
+    if (path.isEmpty() ||
+        (category != QStringLiteral("live") && category != QStringLiteral("expired") && !category.isEmpty())) {
         return;
     }
     const QString filter_category = category.isEmpty() ? QStringLiteral("live") : category;
@@ -577,7 +580,8 @@ void ncc::app::NotificationBackend::markAllRead(const QString& category, const Q
     if (covered(browser_section)) {
         browser_section.clear();
     }
-    run_action([socket = path.toStdString(), filter = *filter]() { return dismiss_matching_on_server(socket, filter); });
+    run_action(
+        [socket = path.toStdString(), filter = *filter]() { return dismiss_matching_on_server(socket, filter); });
 }
 
 void ncc::app::NotificationBackend::clearHistory() {
@@ -604,7 +608,9 @@ void ncc::app::NotificationBackend::markAppRead() {
     // This app's unread notifications as of the last refresh: none that arrived or was replaced
     // since it began.
     const ncc::NotificationFilter filter{{ncc::NotificationStatus::kOpen, ncc::NotificationStatus::kExpired},
-                                         std::nullopt, shown_as_of, shown_as_of,
+                                         std::nullopt,
+                                         shown_as_of,
+                                         shown_as_of,
                                          browser_section.app_name().toStdString()};
     ++generation;
     NotificationModel* rows = browser_section.notifications();

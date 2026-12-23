@@ -86,15 +86,15 @@ namespace {
         sd_bus_error error = SD_BUS_ERROR_NULL;
         const int r = sd_bus_call(bus, call.get(), 0, &error, nullptr);
         if (r < 0) {
-            std::string message = std::string("BecomeMonitor failed: ") + (error.message ? error.message : std::strerror(-r));
+            std::string message =
+                std::string("BecomeMonitor failed: ") + (error.message ? error.message : std::strerror(-r));
             sd_bus_error_free(&error);
             throw std::runtime_error(message);
         }
     }
 
     std::int64_t now_epoch_seconds() {
-        return std::chrono::duration_cast<std::chrono::seconds>(
-                   std::chrono::system_clock::now().time_since_epoch())
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
             .count();
     }
 
@@ -120,16 +120,56 @@ namespace {
             throw MalformedValue{};
         }
         switch (type) {
-            case 'y': { std::uint8_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'b': { int v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v != 0; }
-            case 'n': { std::int16_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'q': { std::uint16_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'i': { std::int32_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'u': { std::uint32_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'x': { std::int64_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 't': { std::uint64_t v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'd': { double v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return v; }
-            case 'h': { int v = 0; read_or_throw(sd_bus_message_read_basic(message, type, &v)); return "fd"; }
+            case 'y': {
+                std::uint8_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'b': {
+                int v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v != 0;
+            }
+            case 'n': {
+                std::int16_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'q': {
+                std::uint16_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'i': {
+                std::int32_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'u': {
+                std::uint32_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'x': {
+                std::int64_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 't': {
+                std::uint64_t v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'd': {
+                double v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return v;
+            }
+            case 'h': {
+                int v = 0;
+                read_or_throw(sd_bus_message_read_basic(message, type, &v));
+                return "fd";
+            }
             case 's':
             case 'o':
             case 'g': {
@@ -303,7 +343,8 @@ namespace {
             }
         }
 
-        // Notify(s app_name, u replaces_id, s app_icon, s summary, s body, as actions, a{sv} hints, i expire_timeout) -> u id
+        // Notify(s app_name, u replaces_id, s app_icon, s summary, s body, as actions, a{sv} hints, i expire_timeout)
+        // -> u id
         void on_notify_call(sd_bus_message* message) {
             if (sd_bus_message_is_method_call(message, kNotificationsInterface, "Notify") <= 0) {
                 return;
@@ -375,7 +416,8 @@ namespace {
             pending_.erase(it);
 
             if (!success) {
-                LOG(WARNING) << "Notify call (serial " << reply_cookie << ") was rejected by the notification server; not stored";
+                LOG(WARNING) << "Notify call (serial " << reply_cookie
+                             << ") was rejected by the notification server; not stored";
                 return;
             }
             std::uint32_t id = 0;
@@ -391,7 +433,8 @@ namespace {
                 const nc::RecordResult recorded = repository_.record_notification(notification);
                 LOG(INFO) << "Notify reply: serial " << reply_cookie << " -> dbus_id " << id << " from "
                           << notification.server_name << ", "
-                          << (recorded.replaced ? "replaced notification id " : "stored as notification id ") << recorded.id;
+                          << (recorded.replaced ? "replaced notification id " : "stored as notification id ")
+                          << recorded.id;
             } catch (const std::exception& e) {
                 LOG(ERROR) << "Failed to store notification with dbus_id " << id << ": " << e.what();
             }
@@ -417,12 +460,13 @@ namespace {
                 // (bus, server, dbus_id) names exactly one notification.
                 const auto closed = repository_.record_close(bus_id_, server, id, status);
                 if (closed) {
-                    LOG(INFO) << "NotificationClosed: dbus_id " << id << " from " << server << ", reason " << reason << " ("
-                              << close_reason(reason) << ") -> notification id " << *closed << " is now "
+                    LOG(INFO) << "NotificationClosed: dbus_id " << id << " from " << server << ", reason " << reason
+                              << " (" << close_reason(reason) << ") -> notification id " << *closed << " is now "
                               << nc::to_string(status);
                 } else {
-                    LOG(INFO) << "NotificationClosed: dbus_id " << id << " from " << server << ", reason " << reason << " ("
-                              << close_reason(reason) << ") -> no open notification matches (not seen, or already closed)";
+                    LOG(INFO) << "NotificationClosed: dbus_id " << id << " from " << server << ", reason " << reason
+                              << " (" << close_reason(reason)
+                              << ") -> no open notification matches (not seen, or already closed)";
                 }
             } catch (const std::exception& e) {
                 LOG(ERROR) << "Failed to record the close of dbus_id " << id << ": " << e.what();

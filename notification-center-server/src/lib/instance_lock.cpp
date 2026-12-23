@@ -42,7 +42,8 @@ nc::InstanceLock::InstanceLock(const std::string& path) : path(path) {
         ::close(fd);
         fd = -1;
         if (lock_errno == EWOULDBLOCK) {
-            throw std::runtime_error("another notification-centerd" + holder + " is already running (holds " + path + ")");
+            throw std::runtime_error("another notification-centerd" + holder + " is already running (holds " + path +
+                                     ")");
         }
         throw std::runtime_error("cannot lock " + path + ": " + std::strerror(lock_errno));
     }

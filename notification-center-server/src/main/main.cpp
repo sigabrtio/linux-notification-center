@@ -119,8 +119,8 @@ int main(int argc, char** argv) {
         nc::NotificationCenterServer server(db, options.socket_path);
         server.start();
 
-        LOG(INFO) << "notification-centerd " << nc::version() << ": database " << options.db_path
-                  << ", listening on " << options.socket_path;
+        LOG(INFO) << "notification-centerd " << nc::version() << ": database " << options.db_path << ", listening on "
+                  << options.socket_path;
         const std::string status = "STATUS=Listening on " + options.socket_path;
         sd_notify(0, ("READY=1\n" + status).c_str());  // No-op when not started by systemd.
 

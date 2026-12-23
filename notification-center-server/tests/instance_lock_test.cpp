@@ -91,7 +91,9 @@ TEST_CASE("Another process cannot take the lock while it is held") {
 TEST_CASE("The lock is free again once its holder is destroyed") {
     TempDir dir;
     const auto path = dir.file("db.lock");
-    { nc::InstanceLock first(path); }
+    {
+        nc::InstanceLock first(path);
+    }
 
     nc::InstanceLock second(path);
     CHECK(in_child_process([&] { return try_lock(path); }) == kRefused);
@@ -108,7 +110,7 @@ TEST_CASE("A crashed holder does not leave the lock stuck") {
           }) == kLocked);
 
     CHECK(std::filesystem::exists(path));  // The file stays behind...
-    nc::InstanceLock after_crash(path);   // ...but the kernel released the lock.
+    nc::InstanceLock after_crash(path);    // ...but the kernel released the lock.
 }
 
 TEST_CASE("The lock file is private and records the holder's pid") {
@@ -116,7 +118,7 @@ TEST_CASE("The lock file is private and records the holder's pid") {
     const auto path = dir.file("db.lock");
     nc::InstanceLock lock(path);
 
-    struct stat st {};
+    struct stat st{};
     REQUIRE(::stat(path.c_str(), &st) == 0);
     CHECK((st.st_mode & 0777) == 0600);
 

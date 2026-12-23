@@ -18,7 +18,7 @@ namespace {
     // Empty string if dir is a real directory owned by this user and closed to everyone else;
     // otherwise the reason it is not.
     std::string why_not_private(const std::string& dir) {
-        struct stat st {};
+        struct stat st{};
         if (::lstat(dir.c_str(), &st) != 0) {  // lstat: a symlink is not good enough.
             return std::strerror(errno);
         }
@@ -37,15 +37,15 @@ namespace {
 }  // namespace
 
 cgrapht::Result<std::string, ncc::Error> ncc::resolve_socket_path(const std::optional<std::string>& xdg_runtime_dir,
-                                                                   const std::string& fallback_runtime_dir) {
+                                                                  const std::string& fallback_runtime_dir) {
     if (xdg_runtime_dir && !xdg_runtime_dir->empty()) {
         return cgrapht::Result<std::string, ncc::Error>::success(*xdg_runtime_dir + "/" + ncc::kSocketFileName);
     }
 
     const std::string reason = why_not_private(fallback_runtime_dir);
     if (!reason.empty()) {
-        return no_socket_path("XDG_RUNTIME_DIR is not set and " + fallback_runtime_dir + " cannot be used (" +
-                              reason + "); pass the socket path explicitly");
+        return no_socket_path("XDG_RUNTIME_DIR is not set and " + fallback_runtime_dir + " cannot be used (" + reason +
+                              "); pass the socket path explicitly");
     }
     return cgrapht::Result<std::string, ncc::Error>::success(fallback_runtime_dir + "/" + ncc::kSocketFileName);
 }

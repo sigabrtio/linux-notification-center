@@ -1,26 +1,24 @@
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
-#include <concepts>
-#include <type_traits>
 
 #include "cgrapht/models.hpp"
 
-
 #include <sqlite3.h>
-
 
 namespace nc {
     enum class SqliteError {
         CONNECTION_ERROR,
-        INVALID_ARGUMENT,   // Parameter count mismatch, or parameters given with several statements.
+        INVALID_ARGUMENT,  // Parameter count mismatch, or parameters given with several statements.
         UNKNOWN_ERROR
     };
     struct StatementDeleter {
@@ -43,7 +41,8 @@ namespace nc {
         mutable std::recursive_mutex mutex;
 
         // Prepares exactly one statement and binds params to it.
-        cgrapht::Result<Statement, SqliteError> prepare_single(const std::string& query_str, const SqliteParams& params);
+        cgrapht::Result<Statement, SqliteError> prepare_single(const std::string& query_str,
+                                                               const SqliteParams& params);
 
     public:
         // Opens (or creates) the database at db_path (":memory:" for in-memory) and runs
@@ -63,8 +62,9 @@ namespace nc {
 
         // Runs the single statement in query_str with params bound, and maps each result row with row_mapper.
         template <typename T, typename F>
-        requires std::is_invocable_r_v<T, F, std::unique_ptr<sqlite3_stmt, StatementDeleter>&>
-        cgrapht::Result<std::vector<T>, SqliteError> query(const std::string& query_str, const F& row_mapper, const SqliteParams& params);
+            requires std::is_invocable_r_v<T, F, std::unique_ptr<sqlite3_stmt, StatementDeleter>&>
+        cgrapht::Result<std::vector<T>, SqliteError> query(const std::string& query_str, const F& row_mapper,
+                                                           const SqliteParams& params);
 
         // Runs body between BEGIN IMMEDIATE and COMMIT, with this connection to itself. body uses
         // update() and query() as usual and returns true to commit, false to roll back. If body
@@ -72,7 +72,7 @@ namespace nc {
         // committed, or an error if BEGIN or COMMIT failed (INVALID_ARGUMENT when called from
         // inside another transaction: they do not nest).
         template <typename F>
-        requires std::is_invocable_r_v<bool, F>
+            requires std::is_invocable_r_v<bool, F>
         cgrapht::Result<bool, SqliteError> transaction(const F& body);
     };
 
@@ -80,8 +80,10 @@ namespace nc {
 
 // Template member: must be defined in the header so each caller can instantiate it.
 template <typename T, typename F>
-requires std::is_invocable_r_v<T, F, std::unique_ptr<sqlite3_stmt, nc::StatementDeleter>&>
-cgrapht::Result<std::vector<T>, nc::SqliteError> nc::SqliteWrapper::query(const std::string& query_str, const F& row_mapper, const nc::SqliteParams& params) {
+    requires std::is_invocable_r_v<T, F, std::unique_ptr<sqlite3_stmt, nc::StatementDeleter>&>
+cgrapht::Result<std::vector<T>, nc::SqliteError> nc::SqliteWrapper::query(const std::string& query_str,
+                                                                          const F& row_mapper,
+                                                                          const nc::SqliteParams& params) {
     using QueryResult = cgrapht::Result<std::vector<T>, nc::SqliteError>;
     const std::lock_guard<std::recursive_mutex> lock(mutex);
 
@@ -103,7 +105,7 @@ cgrapht::Result<std::vector<T>, nc::SqliteError> nc::SqliteWrapper::query(const 
 }
 
 template <typename F>
-requires std::is_invocable_r_v<bool, F>
+    requires std::is_invocable_r_v<bool, F>
 cgrapht::Result<bool, nc::SqliteError> nc::SqliteWrapper::transaction(const F& body) {
     using TransactionResult = cgrapht::Result<bool, nc::SqliteError>;
     const std::lock_guard<std::recursive_mutex> lock(mutex);

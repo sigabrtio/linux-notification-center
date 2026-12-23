@@ -24,7 +24,8 @@ void ncc::app::TrayIcon::update_status() {
     item->setStatus(unread > 0 ? KStatusNotifierItem::Active : KStatusNotifierItem::Passive);
     item->setIconByName(unread > 0 ? QStringLiteral("notification-active") : QStringLiteral("notification-inactive"));
     item->setToolTipTitle(i18nc("@title", "Notification Center"));
-    item->setToolTipSubTitle(!connected  ? i18nc("@info:tooltip", "Not connected to notification-centerd")
-                             : unread > 0 ? i18ncp("@info:tooltip", "%1 unread notification", "%1 unread notifications", unread)
-                                          : i18nc("@info:tooltip", "No unread notifications"));
+    item->setToolTipSubTitle(!connected ? i18nc("@info:tooltip", "Not connected to notification-centerd")
+                             : unread > 0
+                                 ? i18ncp("@info:tooltip", "%1 unread notification", "%1 unread notifications", unread)
+                                 : i18nc("@info:tooltip", "No unread notifications"));
 }

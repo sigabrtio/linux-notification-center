@@ -1,0 +1,49 @@
+# Formats the repository's source files, server and client alike:
+#   bazel run //tools/format              format every file git tracks, in place
+#   bazel run //tools/format:format.check  only check (what CI runs); fails if any file differs
+# Run them from the repository root: from a subdirectory, they cover only that directory.
+#
+# C++ is formatted with the clang-format pinned in MODULE.bazel, using the root .clang-format.
+
+load("@aspect_rules_lint//format:defs.bzl", "format_multirun")
+
+# The pinned clang-format for the machine running the command.
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+)
+
+config_setting(
+    name = "linux_aarch64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+)
+
+config_setting(
+    name = "macos_arm64",
+    constraint_values = ["@platforms//os:macos", "@platforms//cpu:arm64"],
+)
+
+config_setting(
+    name = "macos_x86_64",
+    constraint_values = ["@platforms//os:macos", "@platforms//cpu:x86_64"],
+)
+
+alias(
+    name = "clang_format",
+    actual = select(
+        {
+            ":linux_x86_64": "@clang_format_linux_x86_64//:clang_format/data/bin/clang-format",
+            ":linux_aarch64": "@clang_format_linux_aarch64//:clang_format/data/bin/clang-format",
+            ":macos_arm64": "@clang_format_macos_arm64//:clang_format/data/bin/clang-format",
+            ":macos_x86_64": "@clang_format_macos_x86_64//:clang_format/data/bin/clang-format",
+        },
+        no_match_error = "No pinned clang-format for this platform: add its wheel to MODULE.bazel.",
+    ),
+)
+
+format_multirun(
+    name = "format",
+    # .h is both C and C++ to rules_lint: the same formatter for both.
+    c = ":clang_format",
+    cc = ":clang_format",
+)

@@ -25,11 +25,11 @@ namespace ncc {
 
         // GETs a listing path and reads its page and X-Total-Count.
         cgrapht::Result<NotificationPage, Error> list_page(const std::string& path) const;
+
     public:
         // socket_path: usually the value of default_socket_path().
         // connect_timeout / read_timeout: how long to wait for the connection, and for each response.
-        NotificationCenterClient(const std::string& socket_path,
-                                 std::chrono::milliseconds connect_timeout,
+        NotificationCenterClient(const std::string& socket_path, std::chrono::milliseconds connect_timeout,
                                  std::chrono::milliseconds read_timeout);
 
         [[nodiscard]] const std::string& endpoint() const;
@@ -42,8 +42,7 @@ namespace ncc {
         // history, and how many match in all (the X-Total-Count header).
         // limit must be 1000 or less (the server rejects more with ErrorKind::kServer, HTTP 400).
         cgrapht::Result<NotificationPage, Error> list_notifications(const NotificationFilter& filter,
-                                                                    std::uint64_t offset,
-                                                                    std::uint64_t limit) const;
+                                                                    std::uint64_t offset, std::uint64_t limit) const;
 
         // GET /v1/notifications/{app_name}?status=...&offset=...&limit=...
         // list_notifications for one app (its app_name, URL-encoded into the path; the filter's

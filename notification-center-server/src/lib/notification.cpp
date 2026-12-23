@@ -29,15 +29,15 @@ namespace {
     template <typename T>
     T value_or_throw(cgrapht::Result<T, nc::SqliteError>&& result, std::string_view operation) {
         if (!result.is_ok()) {
-            throw std::runtime_error(std::string(operation) + " failed: " + std::string(error_name(result.get_error())));
+            throw std::runtime_error(std::string(operation) +
+                                     " failed: " + std::string(error_name(result.get_error())));
         }
         return std::move(result).consume_ok();
     }
 
     // SQLite integers are signed 64-bit; clamp unsigned paging values into range.
     std::int64_t clamp_to_int64(std::uint64_t value) {
-        return static_cast<std::int64_t>(
-            std::min<std::uint64_t>(value, std::numeric_limits<std::int64_t>::max()));
+        return static_cast<std::int64_t>(std::min<std::uint64_t>(value, std::numeric_limits<std::int64_t>::max()));
     }
 
     std::string column_text(sqlite3_stmt* stmt, int column) {
@@ -45,9 +45,9 @@ namespace {
         return text ? std::string(text, sqlite3_column_bytes(stmt, column)) : std::string();
     }
 
-
     std::int64_t now_epoch_seconds() {
-        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
     }
 
     std::string status_text(nc::NotificationStatus status) {
@@ -113,16 +113,17 @@ namespace {
                                    "', '" + status_text(nc::NotificationStatus::kExpired) + "')";
         // The SELECT and the UPDATE see the same rows: the transaction holds the write lock.
         const auto rows = value_or_throw(
-            db.query<Row>("SELECT id, status, bus_id, server_name, dbus_id FROM notifications WHERE " + unread,
-                          [](nc::Statement& stmt) {
-                              return Row{sqlite3_column_int64(stmt.get(), 0), status_column(stmt.get(), 1),
-                                         nc::ShownNotification{column_text(stmt.get(), 2), column_text(stmt.get(), 3),
-                                                               static_cast<std::uint32_t>(sqlite3_column_int64(stmt.get(), 4))}};
-                          },
-                          params),
+            db.query<Row>(
+                "SELECT id, status, bus_id, server_name, dbus_id FROM notifications WHERE " + unread,
+                [](nc::Statement& stmt) {
+                    return Row{sqlite3_column_int64(stmt.get(), 0), status_column(stmt.get(), 1),
+                               nc::ShownNotification{column_text(stmt.get(), 2), column_text(stmt.get(), 3),
+                                                     static_cast<std::uint32_t>(sqlite3_column_int64(stmt.get(), 4))}};
+                },
+                params),
             "dismiss lookup");
-        value_or_throw(db.update("UPDATE notifications SET status = '" + status_text(nc::NotificationStatus::kDismissed) +
-                                     "' WHERE " + unread,
+        value_or_throw(db.update("UPDATE notifications SET status = '" +
+                                     status_text(nc::NotificationStatus::kDismissed) + "' WHERE " + unread,
                                  params),
                        "dismiss");
         nc::Dismissal dismissal;
@@ -149,9 +150,9 @@ namespace {
                                      ELSE apps.desktop_entry END,
                 last_seen_at  = MAX(apps.last_seen_at, excluded.last_seen_at)
         )sql",
-            {notification.app_name, notification.app_icon, nc::string_hint(notification, "desktop-entry"),
-             notification.created_at}),
-            "recording the app");
+                                 {notification.app_name, notification.app_icon,
+                                  nc::string_hint(notification, "desktop-entry"), notification.created_at}),
+                       "recording the app");
     }
 
     // Commits, or throws if the transaction itself (BEGIN/COMMIT) failed.
@@ -395,8 +396,8 @@ void nc::upgrade_notifications_schema(nc::SqliteWrapper& db) {
         const auto applied = db.update(script, {});
         if (!applied.is_ok()) {
             db.update("ROLLBACK", {});  // Fails harmlessly if nothing is open.
-            throw std::runtime_error("schema migration to version " + std::to_string(version + 1) + " failed: " +
-                                     std::string(error_name(applied.get_error())));
+            throw std::runtime_error("schema migration to version " + std::to_string(version + 1) +
+                                     " failed: " + std::string(error_name(applied.get_error())));
         }
     }
 }
@@ -418,15 +419,17 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
         if (!existing.empty()) {
             // Same dbus_id from the same server: the app replaced this notification.
             const auto [id, status] = existing.front();
-            value_or_throw(db_.update(R"sql(
+            value_or_throw(
+                db_.update(R"sql(
                 UPDATE notifications SET
                     app_name = ?2, replaces_id = ?3, app_icon = ?4, summary = ?5, body = ?6, actions = ?7,
                     hints = ?8, expire_timeout = ?9, updated_at = ?10, status = 'OPEN'
                 WHERE id = ?1
             )sql",
-                {id, notification.app_name, static_cast<std::int64_t>(notification.replaces_id), notification.app_icon,
-                 notification.summary, notification.body, actions_json(notification), hints_json(notification),
-                 static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
+                           {id, notification.app_name, static_cast<std::int64_t>(notification.replaces_id),
+                            notification.app_icon, notification.summary, notification.body, actions_json(notification),
+                            hints_json(notification), static_cast<std::int64_t>(notification.expire_timeout),
+                            notification.created_at}),
                 "record_notification replace");
             if (status != nc::NotificationStatus::kOpen) {
                 add_history(db_, id, nc::NotificationStatus::kOpen, notification.created_at);
@@ -438,7 +441,9 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
 
         // A new notification. Its id is one more than the largest (inside the transaction, so no
         // other insert can take the same one).
-        const auto ids = value_or_throw(db_.query<std::int64_t>(R"sql(
+        const auto ids = value_or_throw(
+            db_.query<std::int64_t>(
+                R"sql(
             INSERT INTO notifications (id, bus_id, sender_id, serial, server_name, dbus_id, app_name, replaces_id,
                                        app_icon, summary, body, actions, hints, expire_timeout, created_at,
                                        updated_at, status)
@@ -446,12 +451,12 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
                     ?10, ?11, ?12, ?13, ?14, ?14, 'OPEN')
             RETURNING id
         )sql",
-            [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
-            {notification.bus_id, notification.sender_id, clamp_to_int64(notification.serial), notification.server_name,
-             static_cast<std::int64_t>(notification.dbus_id), notification.app_name,
-             static_cast<std::int64_t>(notification.replaces_id), notification.app_icon, notification.summary,
-             notification.body, actions_json(notification), hints_json(notification),
-             static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
+                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
+                {notification.bus_id, notification.sender_id, clamp_to_int64(notification.serial),
+                 notification.server_name, static_cast<std::int64_t>(notification.dbus_id), notification.app_name,
+                 static_cast<std::int64_t>(notification.replaces_id), notification.app_icon, notification.summary,
+                 notification.body, actions_json(notification), hints_json(notification),
+                 static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
             "record_notification insert");
         if (ids.size() != 1) {
             throw std::runtime_error("record_notification insert returned no id");
@@ -460,7 +465,8 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
         upsert_app(db_, notification);
         result = {ids.front(), false};
         return true;
-    }), "record_notification");
+    }),
+                    "record_notification");
     return result;
 }
 
@@ -470,20 +476,23 @@ std::optional<std::int64_t> nc::NotificationRepository::record_close(const std::
                                                                      nc::NotificationStatus status) {
     std::optional<std::int64_t> closed;
     commit_or_throw(db_.transaction([&] {
-        const auto ids = value_or_throw(db_.query<std::int64_t>(R"sql(
+        const auto ids = value_or_throw(
+            db_.query<std::int64_t>(
+                R"sql(
             UPDATE notifications SET status = ?1
             WHERE bus_id = ?2 AND server_name = ?3 AND dbus_id = ?4 AND status = 'OPEN'
             RETURNING id
         )sql",
-            [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
-            {status_text(status), bus_id, server_name, static_cast<std::int64_t>(dbus_id)}),
+                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
+                {status_text(status), bus_id, server_name, static_cast<std::int64_t>(dbus_id)}),
             "record_close");
         if (!ids.empty()) {
             closed = ids.front();
             add_history(db_, ids.front(), status, now_epoch_seconds());
         }
         return true;
-    }), "record_close");
+    }),
+                    "record_close");
     return closed;
 }
 
@@ -492,9 +501,10 @@ std::optional<nc::Dismissal> nc::NotificationRepository::dismiss(std::int64_t id
     std::optional<nc::Dismissal> result;
     commit_or_throw(db_.transaction([&] {
         const auto current = value_or_throw(
-            db_.query<std::int64_t>("SELECT updated_at FROM notifications WHERE id = ?1",
-                                    [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
-                                    {id}),
+            db_.query<std::int64_t>(
+                "SELECT updated_at FROM notifications WHERE id = ?1",
+                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
+                {id}),
             "dismiss lookup");
         if (current.empty()) {
             return true;  // No such notification: nullopt.
@@ -505,7 +515,8 @@ std::optional<nc::Dismissal> nc::NotificationRepository::dismiss(std::int64_t id
         }
         result = dismiss_where(db_, "id = ?1", {id});
         return true;
-    }), "dismiss");
+    }),
+                    "dismiss");
     return result;
 }
 
@@ -519,7 +530,8 @@ nc::Dismissal nc::NotificationRepository::dismiss_matching(const nc::Notificatio
     commit_or_throw(db_.transaction([&] {
         dismissal = dismiss_where(db_, condition, params);
         return true;
-    }), "dismiss_matching");
+    }),
+                    "dismiss_matching");
     return dismissal;
 }
 
@@ -537,7 +549,8 @@ bool nc::NotificationRepository::update_status(std::int64_t id, nc::Notification
             add_history(db_, id, status, now_epoch_seconds());
         }
         return true;
-    }), "update_status");
+    }),
+                    "update_status");
     return found;
 }
 
@@ -578,24 +591,25 @@ nc::BatchUpdateResult nc::NotificationRepository::batch_update_status(const std:
         }
     }
     const std::string with_u = "WITH u(update_id, new_status, seen_updated_at) AS (VALUES " + values + ")\n";
-    const auto id_of = [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); };
+    const auto id_of = [](nc::Statement& stmt) {
+        return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0));
+    };
     commit_or_throw(db_.transaction([&] {
         result.conflicts = value_or_throw(
-            db_.query<std::int64_t>(with_u +
-                                        "SELECT id FROM notifications JOIN u ON notifications.id = u.update_id\n"
-                                        "WHERE u.seen_updated_at IS NOT NULL AND notifications.updated_at <> u.seen_updated_at\n"
-                                        "ORDER BY id",
-                                    id_of, params),
+            db_.query<std::int64_t>(
+                with_u + "SELECT id FROM notifications JOIN u ON notifications.id = u.update_id\n"
+                         "WHERE u.seen_updated_at IS NOT NULL AND notifications.updated_at <> u.seen_updated_at\n"
+                         "ORDER BY id",
+                id_of, params),
             "batch_update_status check");
         if (!result.conflicts.empty()) {
             return false;  // All or nothing: change nothing.
         }
         const auto rows = value_or_throw(
             db_.query<std::pair<std::int64_t, nc::NotificationStatus>>(
-                with_u +
-                "UPDATE notifications SET status = u.new_status FROM u\n"
-                "WHERE notifications.id = u.update_id AND notifications.status <> u.new_status\n"
-                "RETURNING id, status",
+                with_u + "UPDATE notifications SET status = u.new_status FROM u\n"
+                         "WHERE notifications.id = u.update_id AND notifications.status <> u.new_status\n"
+                         "RETURNING id, status",
                 [](nc::Statement& stmt) {
                     return std::make_pair(static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)),
                                           status_column(stmt.get(), 1));
@@ -608,21 +622,24 @@ nc::BatchUpdateResult nc::NotificationRepository::batch_update_status(const std:
         }
         result.updated = rows.size();
         return true;
-    }), "batch_update_status");
+    }),
+                    "batch_update_status");
     return result;
 }
 
 // Newest first, and each one's history newest first.
 std::vector<nc::Notification> nc::NotificationRepository::list_notifications_by_status(
     const std::vector<nc::NotificationStatus>& statuses, std::uint64_t offset, std::uint64_t limit) {
-    return list_notifications(nc::NotificationFilter{statuses, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, offset, limit);
+    return list_notifications(nc::NotificationFilter{statuses, std::nullopt, std::nullopt, std::nullopt, std::nullopt},
+                              offset, limit);
 }
 
 void nc::NotificationRepository::read_consistently(const std::function<void()>& body) {
     commit_or_throw(db_.transaction([&] {
         body();
         return true;
-    }), "read_consistently");
+    }),
+                    "read_consistently");
 }
 
 std::uint64_t nc::NotificationRepository::count_notifications(const nc::NotificationFilter& filter) {
@@ -632,16 +649,16 @@ std::uint64_t nc::NotificationRepository::count_notifications(const nc::Notifica
     nc::SqliteParams params;
     const std::string condition = filter_condition(filter, params);
     const auto counts = value_or_throw(
-        db_.query<std::int64_t>("SELECT COUNT(*) FROM notifications WHERE " + condition,
-                                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
-                                params),
+        db_.query<std::int64_t>(
+            "SELECT COUNT(*) FROM notifications WHERE " + condition,
+            [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); }, params),
         "count_notifications");
     return counts.empty() ? 0 : static_cast<std::uint64_t>(counts.front());
 }
 
 std::vector<nc::Notification> nc::NotificationRepository::list_notifications(const nc::NotificationFilter& filter,
-                                                                            std::uint64_t offset,
-                                                                            std::uint64_t limit) {
+                                                                             std::uint64_t offset,
+                                                                             std::uint64_t limit) {
     if (filter.statuses.empty()) {
         return {};
     }
@@ -654,27 +671,30 @@ std::vector<nc::Notification> nc::NotificationRepository::list_notifications(con
     // The page of notifications first, then its history joined on: the LIMIT counts notifications,
     // not notification-and-history rows. History is in the order it was written (its id), newest
     // first, which stays right even if the clock jumps.
-    const std::string sql = std::string("WITH page AS (\n") +
-        "    SELECT " + kNotificationColumns + " FROM notifications\n" +
-        "    WHERE " + condition + "\n" +
-        "    ORDER BY created_at DESC, id DESC\n" +
-        "    LIMIT ?" + std::to_string(limit_param) + " OFFSET ?" + std::to_string(limit_param + 1) + "\n" +
-        ")\n" +
-        "SELECT page.*, h.status, h.changed_at FROM page\n" +
-        "LEFT JOIN status_history h ON h.notification_id = page.id\n" +
-        "ORDER BY page.created_at DESC, page.id DESC, h.id DESC";
+    const std::string sql = std::string("WITH page AS (\n") + "    SELECT " + kNotificationColumns +
+                            " FROM notifications\n" + "    WHERE " + condition + "\n" +
+                            "    ORDER BY created_at DESC, id DESC\n" + "    LIMIT ?" + std::to_string(limit_param) +
+                            " OFFSET ?" + std::to_string(limit_param + 1) + "\n" + ")\n" +
+                            "SELECT page.*, h.status, h.changed_at FROM page\n" +
+                            "LEFT JOIN status_history h ON h.notification_id = page.id\n" +
+                            "ORDER BY page.created_at DESC, page.id DESC, h.id DESC";
 
     struct Row {
         nc::Notification notification;
         std::optional<nc::StatusChange> change;
     };
-    const auto rows = value_or_throw(db_.query<Row>(sql, [](nc::Statement& stmt) {
-        Row row{notification_from_row(stmt.get()), std::nullopt};
-        if (sqlite3_column_type(stmt.get(), 17) != SQLITE_NULL) {
-            row.change = nc::StatusChange{status_column(stmt.get(), 17), sqlite3_column_int64(stmt.get(), 18)};
-        }
-        return row;
-    }, params), "list_notifications");
+    const auto rows = value_or_throw(db_.query<Row>(
+                                         sql,
+                                         [](nc::Statement& stmt) {
+                                             Row row{notification_from_row(stmt.get()), std::nullopt};
+                                             if (sqlite3_column_type(stmt.get(), 17) != SQLITE_NULL) {
+                                                 row.change = nc::StatusChange{status_column(stmt.get(), 17),
+                                                                               sqlite3_column_int64(stmt.get(), 18)};
+                                             }
+                                             return row;
+                                         },
+                                         params),
+                                     "list_notifications");
 
     // Rows of one notification are consecutive: fold them together.
     std::vector<nc::Notification> notifications;
@@ -690,7 +710,7 @@ std::vector<nc::Notification> nc::NotificationRepository::list_notifications(con
 }
 
 std::uint64_t nc::NotificationRepository::delete_by_status(const std::vector<nc::NotificationStatus>& statuses,
-                                                          const std::optional<std::string>& app_name) {
+                                                           const std::optional<std::string>& app_name) {
     if (statuses.empty()) {
         return 0;
     }
@@ -700,19 +720,22 @@ std::uint64_t nc::NotificationRepository::delete_by_status(const std::vector<nc:
     std::uint64_t deleted = 0;
     commit_or_throw(db_.transaction([&] {
         value_or_throw(db_.update("DELETE FROM status_history WHERE notification_id IN "
-                                  "(SELECT id FROM notifications WHERE " + condition + ")",
+                                  "(SELECT id FROM notifications WHERE " +
+                                      condition + ")",
                                   params),
                        "delete_by_status history");
-        deleted = value_or_throw(db_.update("DELETE FROM notifications WHERE " + condition, params),
-                                 "delete_by_status");
+        deleted =
+            value_or_throw(db_.update("DELETE FROM notifications WHERE " + condition, params), "delete_by_status");
         return true;
-    }), "delete_by_status");
+    }),
+                    "delete_by_status");
     return deleted;
 }
 
 std::vector<nc::AppSummary> nc::NotificationRepository::list_apps() {
     // NOCASE: "discord" next to "Discord"; then exact order, so the order is stable.
-    return value_or_throw(db_.query<nc::AppSummary>(R"sql(
+    return value_or_throw(
+        db_.query<nc::AppSummary>(R"sql(
         SELECT a.app_name, a.app_icon, a.desktop_entry, a.first_seen_at, a.last_seen_at,
                COUNT(n.id),
                COALESCE(SUM(n.status = 'OPEN'), 0),
@@ -722,12 +745,17 @@ std::vector<nc::AppSummary> nc::NotificationRepository::list_apps() {
         GROUP BY a.app_name
         ORDER BY a.app_name COLLATE NOCASE, a.app_name
     )sql",
-        [](nc::Statement& stmt) {
-            return nc::AppSummary{column_text(stmt.get(), 0), column_text(stmt.get(), 1), column_text(stmt.get(), 2),
-                                  sqlite3_column_int64(stmt.get(), 3), sqlite3_column_int64(stmt.get(), 4),
-                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 5)),
-                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 6)),
-                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 7))};
-        },
-        {}), "list_apps");
+                                  [](nc::Statement& stmt) {
+                                      return nc::AppSummary{
+                                          column_text(stmt.get(), 0),
+                                          column_text(stmt.get(), 1),
+                                          column_text(stmt.get(), 2),
+                                          sqlite3_column_int64(stmt.get(), 3),
+                                          sqlite3_column_int64(stmt.get(), 4),
+                                          static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 5)),
+                                          static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 6)),
+                                          static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 7))};
+                                  },
+                                  {}),
+        "list_apps");
 }

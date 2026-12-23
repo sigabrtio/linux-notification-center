@@ -2,8 +2,8 @@
 
 #include <chrono>
 #include <stdexcept>
-#include <thread>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -29,9 +29,7 @@ TEST_CASE("Init script runs and query maps rows") {
 
     auto result = db.query<std::pair<std::int64_t, std::string>>(
         "SELECT id, name FROM items ORDER BY id",
-        [](nc::Statement& stmt) {
-            return std::pair{sqlite3_column_int64(stmt.get(), 0), column_text(stmt.get(), 1)};
-        },
+        [](nc::Statement& stmt) { return std::pair{sqlite3_column_int64(stmt.get(), 0), column_text(stmt.get(), 1)}; },
         {});
 
     REQUIRE(result.is_ok());
@@ -141,8 +139,8 @@ TEST_CASE("query binds parameters, including numbered and named placeholders") {
     REQUIRE(positional.is_ok());
     CHECK(positional.get_ok() == std::vector<std::string>{"beta"});
 
-    auto numbered = db.query<std::string>("SELECT name FROM items WHERE id >= ?1 AND name != ?2 ORDER BY id",
-                                          by_name, {1, "alpha"});
+    auto numbered = db.query<std::string>("SELECT name FROM items WHERE id >= ?1 AND name != ?2 ORDER BY id", by_name,
+                                          {1, "alpha"});
     REQUIRE(numbered.is_ok());
     CHECK(numbered.get_ok() == std::vector<std::string>{"beta"});
 
@@ -155,9 +153,12 @@ TEST_CASE("NULL and double parameters bind") {
     nc::SqliteWrapper db(":memory:", "CREATE TABLE t (a REAL, b TEXT);");
     REQUIRE(db.update("INSERT INTO t (a, b) VALUES (?, ?)", {2.5, nullptr}).is_ok());
 
-    auto rows = db.query<std::pair<double, bool>>("SELECT a, b IS NULL FROM t", [](nc::Statement& stmt) {
-        return std::pair{sqlite3_column_double(stmt.get(), 0), sqlite3_column_int(stmt.get(), 1) != 0};
-    }, {});
+    auto rows = db.query<std::pair<double, bool>>("SELECT a, b IS NULL FROM t",
+                                                  [](nc::Statement& stmt) {
+                                                      return std::pair{sqlite3_column_double(stmt.get(), 0),
+                                                                       sqlite3_column_int(stmt.get(), 1) != 0};
+                                                  },
+                                                  {});
     REQUIRE(rows.is_ok());
     CHECK(rows.get_ok().at(0) == std::pair{2.5, true});
 }
@@ -230,7 +231,8 @@ TEST_CASE("transaction rolls back everything when the body returns false or thro
     CHECK_THROWS_AS(db.transaction([&db]() -> bool {
         REQUIRE(db.update("INSERT INTO items (name) VALUES ('gamma')", {}).is_ok());
         throw std::runtime_error("second step failed");
-    }), std::runtime_error);
+    }),
+                    std::runtime_error);
     CHECK(item_count(db) == 2);
 
     // The connection is usable again afterwards.
@@ -256,7 +258,8 @@ TEST_CASE("another thread's statement waits until the transaction ends") {
         REQUIRE(db.update("INSERT INTO items (name) VALUES ('inside')", {}).is_ok());
         // This insert blocks on the connection lock: if it ran now, the rollback below would
         // also undo it.
-        other = std::thread([&db, &other_ok] { other_ok = db.update("INSERT INTO items (name) VALUES ('outside')", {}).is_ok(); });
+        other = std::thread(
+            [&db, &other_ok] { other_ok = db.update("INSERT INTO items (name) VALUES ('outside')", {}).is_ok(); });
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         return false;
     });

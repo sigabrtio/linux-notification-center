@@ -2,9 +2,9 @@
 
 #include <vector>
 
+#include <QtQml/qqmlregistration.h>
 #include <QAbstractListModel>
 #include <QString>
-#include <QtQml/qqmlregistration.h>
 
 #include "notification_center_client/models.hpp"
 

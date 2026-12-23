@@ -29,10 +29,8 @@ namespace {
 
     const QList<int>& group_roles() {
         static const QList<int> roles = {
-            ncc::app::NotificationModel::kGroupRole,
-            ncc::app::NotificationModel::kStartsDayRole,
-            ncc::app::NotificationModel::kStartsAppRole,
-            ncc::app::NotificationModel::kAppCountRole,
+            ncc::app::NotificationModel::kGroupRole,     ncc::app::NotificationModel::kStartsDayRole,
+            ncc::app::NotificationModel::kStartsAppRole, ncc::app::NotificationModel::kAppCountRole,
             ncc::app::NotificationModel::kEndsAppRole,
         };
         return roles;
@@ -69,9 +67,10 @@ int ncc::app::NotificationModel::day_rank(const ncc::Notification& notification)
 std::vector<ncc::Notification> ncc::app::NotificationModel::arranged(
     const std::vector<ncc::Notification>& latest) const {
     std::vector<ncc::Notification> newest_first = latest;
-    std::stable_sort(newest_first.begin(), newest_first.end(), [](const ncc::Notification& a, const ncc::Notification& b) {
-        return a.created_at != b.created_at ? a.created_at > b.created_at : a.id > b.id;
-    });
+    std::stable_sort(newest_first.begin(), newest_first.end(),
+                     [](const ncc::Notification& a, const ncc::Notification& b) {
+                         return a.created_at != b.created_at ? a.created_at > b.created_at : a.id > b.id;
+                     });
 
     std::vector<ncc::Notification> result;
     result.reserve(newest_first.size());

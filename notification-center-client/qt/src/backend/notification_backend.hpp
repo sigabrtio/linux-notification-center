@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <QtQml/qqmlregistration.h>
 #include <KJob>
 #include <QJSEngine>
 #include <QList>
@@ -11,7 +12,6 @@
 #include <QString>
 #include <QTimer>
 #include <QtQml/QQmlListProperty>
-#include <QtQml/qqmlregistration.h>
 
 #include "apps_model.hpp"
 #include "notification_section.hpp"
@@ -67,7 +67,7 @@ namespace ncc::app {
             kOverview,
             kCategory,  // The browser, showing a category.
             kApps,
-            kApp,       // The browser, showing one app.
+            kApp,  // The browser, showing one app.
         };
 
         QTimer poll_timer;

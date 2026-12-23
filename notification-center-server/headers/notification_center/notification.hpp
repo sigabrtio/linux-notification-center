@@ -6,9 +6,9 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <httplib.h>
 #include <systemd/sd-bus.h>
@@ -67,7 +67,7 @@ namespace nc {
         // Notify's arguments, as the app sent them.
         std::string app_name;
         std::uint32_t replaces_id = 0;
-        std::string app_icon;              // An icon name, an absolute path or a file:// URI; may be empty.
+        std::string app_icon;  // An icon name, an absolute path or a file:// URI; may be empty.
         std::string summary;
         std::string body;
         std::vector<std::string> actions;  // Pairs: action key, then its label.
@@ -103,7 +103,7 @@ namespace nc {
 
     // Which notifications a listing or count covers.
     struct NotificationFilter {
-        std::vector<NotificationStatus> statuses;   // Any of these. An empty list matches nothing.
+        std::vector<NotificationStatus> statuses;    // Any of these. An empty list matches nothing.
         std::optional<std::int64_t> created_at_gte;  // If set: created_at >= this (Unix seconds).
         std::optional<std::int64_t> created_at_lt;   // If set: created_at < this.
         std::optional<std::int64_t> updated_at_lt;   // If set: updated_at < this (leaves out ones replaced since).
@@ -117,9 +117,9 @@ namespace nc {
         std::string desktop_entry;  // The "desktop-entry" hint from its latest notification that had one; may be empty.
         std::int64_t first_seen_at = 0;  // Unix seconds of its first notification.
         std::int64_t last_seen_at = 0;   // Of its latest notification (or replacement).
-        std::uint64_t total = 0;    // Its notifications stored now (none once its history is cleared).
-        std::uint64_t open = 0;     // Of those, OPEN.
-        std::uint64_t expired = 0;  // Of those, EXPIRED.
+        std::uint64_t total = 0;         // Its notifications stored now (none once its history is cleared).
+        std::uint64_t open = 0;          // Of those, OPEN.
+        std::uint64_t expired = 0;       // Of those, EXPIRED.
     };
 
     // Where a notification was shown on the desktop: what it takes to close its popup.
@@ -223,9 +223,10 @@ namespace nc {
     class NotificationListener {
     private:
         NotificationRepository repository;
-        sd_bus* bus = nullptr;   // Monitor connection; used only by the worker thread while open.
-        int wake_fd = -1;        // eventfd that tells the worker thread to stop.
+        sd_bus* bus = nullptr;  // Monitor connection; used only by the worker thread while open.
+        int wake_fd = -1;       // eventfd that tells the worker thread to stop.
         std::thread worker;
+
     public:
         explicit NotificationListener(SqliteWrapper& db);
         ~NotificationListener();  // Calls close().
@@ -249,9 +250,10 @@ namespace nc {
     // ignores: by then the notification is no longer OPEN.
     class NotificationCloser {
     private:
-        std::mutex mutex;        // sd-bus connections are not thread-safe; requests run on several threads.
+        std::mutex mutex;  // sd-bus connections are not thread-safe; requests run on several threads.
         sd_bus* bus = nullptr;
         std::string current_bus_id;
+
     public:
         NotificationCloser();
         ~NotificationCloser();  // Calls close().
@@ -279,7 +281,8 @@ namespace nc {
     // HTTP/JSON API on a Unix domain socket:
     //
     //   GET    /v1/ping                                         -> 200 {"status":"ok","version":"..."}
-    //   GET    /v1/notifications?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A&offset=0&limit=50
+    //   GET
+    //   /v1/notifications?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A&offset=0&limit=50
     //                                                           -> 200 [ {notification with status_history}, ... ]
     //                                                              newest first; no status: all of them; the
     //                                                              date bounds (Unix seconds) and app_name are
@@ -292,7 +295,8 @@ namespace nc {
     //                                                              "open", "expired"}, ... ]  alphabetical
     //   POST   /v1/notifications/{id}/dismiss?updated_at=T      -> 204, 404 for an unknown id, 409 if
     //                                                              replaced since T (updated_at optional)
-    //   POST   /v1/notifications/dismiss?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A
+    //   POST
+    //   /v1/notifications/dismiss?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A
     //                                                           -> 200 {"dismissed":N}  (unread only; no status: both)
     //      Both dismiss routes set unread (OPEN, EXPIRED) notifications DISMISSED, then close the
     //      popups of the OPEN ones on the desktop (NotificationCloser). Others are left as they are.
@@ -317,6 +321,7 @@ namespace nc {
         std::string socket_path;
         std::unique_ptr<httplib::Server> http;
         std::thread http_thread;
+
     public:
         // db must outlive the server and already hold the notifications table.
         NotificationCenterServer(SqliteWrapper& db, const std::string& socket_path);

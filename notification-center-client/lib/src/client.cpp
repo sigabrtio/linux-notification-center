@@ -4,8 +4,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cctype>
+#include <charconv>
 #include <limits>
 #include <optional>
 #include <string>
@@ -16,7 +16,6 @@
 
 // File-local helpers (internal linkage).
 namespace {
-
 
     ncc::Error error(ncc::ErrorKind kind, int http_status, std::string message) {
         return ncc::Error{kind, http_status, std::move(message)};
@@ -34,7 +33,7 @@ namespace {
     }
 
     ncc::Error connection_error(const std::string& socket_path, httplib::Error cause) {
-        struct stat st {};
+        struct stat st{};
         if (::stat(socket_path.c_str(), &st) != 0) {
             return error(ncc::ErrorKind::kConnection, 0,
                          "no server socket at " + socket_path + " (is notification-centerd running?)");
@@ -122,8 +121,8 @@ namespace {
             return cgrapht::Result<std::uint64_t, ncc::Error>::error(std::move(failure));
         }
         if (!body->is_object() || !body->contains(key) || !(*body)[key].is_number_unsigned()) {
-            return cgrapht::Result<std::uint64_t, ncc::Error>::error(error(
-                ncc::ErrorKind::kProtocol, response->status, std::string("expected {\"") + key + "\": count}"));
+            return cgrapht::Result<std::uint64_t, ncc::Error>::error(
+                error(ncc::ErrorKind::kProtocol, response->status, std::string("expected {\"") + key + "\": count}"));
         }
         return cgrapht::Result<std::uint64_t, ncc::Error>::success((*body)[key].get<std::uint64_t>());
     }
@@ -216,7 +215,8 @@ cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient
 }
 
 cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_app_notifications(
-    const std::string& app_name, const ncc::NotificationFilter& filter, std::uint64_t offset, std::uint64_t limit) const {
+    const std::string& app_name, const ncc::NotificationFilter& filter, std::uint64_t offset,
+    std::uint64_t limit) const {
     ncc::NotificationFilter without_app = filter;
     without_app.app_name.reset();  // The path names the app.
     return list_page("/v1/notifications/" + url_encode(app_name) + "?offset=" + std::to_string(offset) +
@@ -241,11 +241,11 @@ cgrapht::Result<std::vector<ncc::App>, ncc::Error> ncc::NotificationCenterClient
     std::vector<ncc::App> apps;
     try {
         for (const auto& object : *body) {
-            apps.push_back(ncc::App{object.at("app_name").get<std::string>(), object.value("app_icon", std::string()),
-                                    object.value("desktop_entry", std::string()),
-                                    object.value("first_seen_at", std::int64_t{0}),
-                                    object.value("last_seen_at", std::int64_t{0}), object.at("total").get<std::uint64_t>(),
-                                    object.at("open").get<std::uint64_t>(), object.at("expired").get<std::uint64_t>()});
+            apps.push_back(
+                ncc::App{object.at("app_name").get<std::string>(), object.value("app_icon", std::string()),
+                         object.value("desktop_entry", std::string()), object.value("first_seen_at", std::int64_t{0}),
+                         object.value("last_seen_at", std::int64_t{0}), object.at("total").get<std::uint64_t>(),
+                         object.at("open").get<std::uint64_t>(), object.at("expired").get<std::uint64_t>()});
         }
     } catch (const nlohmann::json::exception& e) {
         return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::error(
@@ -254,7 +254,8 @@ cgrapht::Result<std::vector<ncc::App>, ncc::Error> ncc::NotificationCenterClient
     return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::success(std::move(apps));
 }
 
-cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_page(const std::string& path) const {
+cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_page(
+    const std::string& path) const {
     auto client = connect_to(socket_path, connect_timeout, read_timeout);
     const auto response = client.Get(path);
     if (auto failure = unexpected_response(response, socket_path, 200)) {
@@ -274,8 +275,8 @@ cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient
     const std::string total_text = response->get_header_value("X-Total-Count");
     const auto [end, ec] = std::from_chars(total_text.data(), total_text.data() + total_text.size(), total);
     if (total_text.empty() || ec != std::errc() || end != total_text.data() + total_text.size()) {
-        return cgrapht::Result<ncc::NotificationPage, ncc::Error>::error(error(
-            ncc::ErrorKind::kProtocol, response->status, "missing or malformed X-Total-Count (daemon too old?)"));
+        return cgrapht::Result<ncc::NotificationPage, ncc::Error>::error(
+            error(ncc::ErrorKind::kProtocol, response->status, "missing or malformed X-Total-Count (daemon too old?)"));
     }
 
     ncc::NotificationPage page;
@@ -292,8 +293,8 @@ cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient
     return cgrapht::Result<ncc::NotificationPage, ncc::Error>::success(std::move(page));
 }
 
-cgrapht::Result<ncc::Empty, ncc::Error> ncc::NotificationCenterClient::dismiss(std::int64_t id,
-                                                                            std::optional<std::int64_t> updated_at) const {
+cgrapht::Result<ncc::Empty, ncc::Error> ncc::NotificationCenterClient::dismiss(
+    std::int64_t id, std::optional<std::int64_t> updated_at) const {
     auto client = connect_to(socket_path, connect_timeout, read_timeout);
     const std::string check = updated_at ? "?updated_at=" + std::to_string(*updated_at) : "";
     const auto response = client.Post("/v1/notifications/" + std::to_string(id) + "/dismiss" + check);
@@ -306,7 +307,8 @@ cgrapht::Result<ncc::Empty, ncc::Error> ncc::NotificationCenterClient::dismiss(s
 cgrapht::Result<std::uint64_t, ncc::Error> ncc::NotificationCenterClient::dismiss_matching(
     const ncc::NotificationFilter& filter) const {
     const std::string query = filter_query(filter);
-    const std::string path = "/v1/notifications/dismiss" + (query.empty() ? "" : "?" + query.substr(1));  // Drop the first '&'.
+    const std::string path =
+        "/v1/notifications/dismiss" + (query.empty() ? "" : "?" + query.substr(1));  // Drop the first '&'.
     auto client = connect_to(socket_path, connect_timeout, read_timeout);
     const auto response = client.Post(path, "", "text/plain");
     if (auto failure = unexpected_response(response, socket_path, 200)) {

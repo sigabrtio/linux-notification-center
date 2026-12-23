@@ -26,12 +26,16 @@ void ClickTargetTest::the_url_hint_comes_first() {
 
 void ClickTargetTest::a_web_link_in_the_body_is_next() {
     // Single or double quotes, other attributes first, entities decoded.
-    auto target = ncc::app::click_target({}, QStringLiteral(R"x(New reply <A class='x' HREF='https://example.org/t?a=1&amp;b=2'>here</A>)x"),
-                                         QStringLiteral("firefox"), QStringLiteral("Firefox"));
+    auto target = ncc::app::click_target(
+        {}, QStringLiteral(R"x(New reply <A class='x' HREF='https://example.org/t?a=1&amp;b=2'>here</A>)x"),
+        QStringLiteral("firefox"), QStringLiteral("Firefox"));
     QCOMPARE(target.url, QUrl(QStringLiteral("https://example.org/t?a=1&b=2")));
     // The first usable link wins.
-    target = ncc::app::click_target({}, QStringLiteral(R"x(<a href="mailto:a@b.c">x</a> <a href="http://one.example">1</a> <a href="http://two.example">2</a>)x"),
-                                    QString(), QString());
+    target = ncc::app::click_target(
+        {},
+        QStringLiteral(
+            R"x(<a href="mailto:a@b.c">x</a> <a href="http://one.example">1</a> <a href="http://two.example">2</a>)x"),
+        QString(), QString());
     QCOMPARE(target.url, QUrl(QStringLiteral("http://one.example")));
 }
 
@@ -53,12 +57,14 @@ void ClickTargetTest::only_safe_urls_are_opened() {
     // Other schemes, relative and malformed URLs are skipped, in the hint and in the body.
     const QStringList urls{QStringLiteral("javascript:alert(1)x"), QStringLiteral("relative/path.txt"),
                            QStringLiteral("myapp://do-something"), QStringLiteral("http://")};
-    auto target = ncc::app::click_target(urls, QStringLiteral(R"x(<a href="javascript:alert(1)">x</a> <a href="file:///etc/passwd">y</a>)x"),
-                                         QStringLiteral("app"), QString());
+    auto target = ncc::app::click_target(
+        urls, QStringLiteral(R"x(<a href="javascript:alert(1)">x</a> <a href="file:///etc/passwd">y</a>)x"),
+        QStringLiteral("app"), QString());
     QVERIFY(!target.url.isValid());
     QCOMPARE(target.desktop_entry, QStringLiteral("app"));
     // A file is fine in the hint (it is what the notification is about).
-    target = ncc::app::click_target({QStringLiteral("myapp://x"), QStringLiteral("file:///tmp/a.iso")}, QString(), QString(), QString());
+    target = ncc::app::click_target({QStringLiteral("myapp://x"), QStringLiteral("file:///tmp/a.iso")}, QString(),
+                                    QString(), QString());
     QCOMPARE(target.url, QUrl(QStringLiteral("file:///tmp/a.iso")));
 }
 

@@ -1,0 +1,37 @@
+# Checks that every source file is formatted as //tools/format formats it (C++: the root
+# .clang-format, with the clang-format pinned in MODULE.bazel), on each pull request and on main.
+# Fix a failure by running `bazel run //tools/format` from the repository root; the log shows each
+# place that differs.
+name: Format
+
+on:
+  pull_request:
+  push:
+    branches: [main]  # Also saves the Bazel caches, which pull requests then reuse.
+  workflow_dispatch:
+
+concurrency:
+  group: format-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  clang-format:
+    name: Format check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-format
+          repository-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+
+      # The same command contributors run, so the formatter is the same binary.
+      - name: Check
+        run: bazel run //tools/format:format.check
