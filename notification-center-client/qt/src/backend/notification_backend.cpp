@@ -61,6 +61,7 @@ namespace {
         ncc::NotificationFilter filter;
         std::uint64_t offset = 0;
         std::uint64_t limit = 0;
+        std::optional<std::string> app;  // If set: this app's (GET /v1/notifications/{app}).
     };
 
     struct RefreshOutcome {
@@ -69,9 +70,10 @@ namespace {
         QString version;               // Only fetched when (re)connecting.
         QString error;
         std::vector<ncc::NotificationPage> pages;  // One per query, in order.
+        std::vector<ncc::App> apps;                // Only fetched when asked for.
     };
 
-    RefreshOutcome fetch(const std::string& socket_path, std::uint64_t generation, bool want_version,
+    RefreshOutcome fetch(const std::string& socket_path, std::uint64_t generation, bool want_version, bool want_apps,
                          const std::vector<Query>& queries) {
         const auto client = client_for(socket_path);
         RefreshOutcome outcome;
@@ -86,12 +88,21 @@ namespace {
             outcome.version = QString::fromStdString(ping.get_ok().version);
         }
         for (const Query& query : queries) {
-            const auto page = client.list_notifications(query.filter, query.offset, query.limit);
+            const auto page = query.app ? client.list_app_notifications(*query.app, query.filter, query.offset, query.limit)
+                                        : client.list_notifications(query.filter, query.offset, query.limit);
             if (!page.is_ok()) {
                 outcome.error = QString::fromStdString(page.get_error().message);
                 return outcome;
             }
             outcome.pages.push_back(page.get_ok());
+        }
+        if (want_apps) {
+            const auto apps = client.list_apps();
+            if (!apps.is_ok()) {
+                outcome.error = QString::fromStdString(apps.get_error().message);
+                return outcome;
+            }
+            outcome.apps = apps.get_ok();
         }
         outcome.ok = true;
         return outcome;
@@ -103,10 +114,10 @@ namespace {
         return result.is_ok() ? QString() : QString::fromStdString(result.get_error().message);
     }
 
-    // Empty on success, otherwise the error message.
-    QString delete_dismissed_on_server(const std::string& socket_path) {
+    // Empty on success, otherwise the error message. app_name: only this app's.
+    QString delete_dismissed_on_server(const std::string& socket_path, const std::optional<std::string>& app_name) {
         const auto filter = ncc::app::section_filter(QStringLiteral("dismissed"), QString(), QDate::currentDate());
-        const auto result = client_for(socket_path).delete_by_status(filter->statuses);
+        const auto result = client_for(socket_path).delete_by_status(filter->statuses, app_name);
         return result.is_ok() ? QString() : QString::fromStdString(result.get_error().message);
     }
 
@@ -140,8 +151,13 @@ namespace {
         return named.isEmpty() ? KService::Ptr() : named.first();
     }
 
+    // A list of unread notifications only (live or expired).
     bool is_unread(const ncc::app::NotificationSection& section) {
-        return section.category() != QStringLiteral("dismissed");
+        return section.category() == QStringLiteral("live") || section.category() == QStringLiteral("expired");
+    }
+
+    bool is_unread(ncc::NotificationStatus status) {
+        return status == ncc::NotificationStatus::kOpen || status == ncc::NotificationStatus::kExpired;
     }
 
 }  // namespace
@@ -149,8 +165,9 @@ namespace {
 ncc::app::NotificationBackend::NotificationBackend(QObject* parent)
     : QObject(parent),
       browser_section(QStringLiteral("live"), QString(), this),
+      apps_model(this),
       page(0),
-      overview_open(true),
+      view(View::kOverview),
       newest_live(-1),
       newest_expired(-1),
       shown_as_of(0),
@@ -222,6 +239,10 @@ int ncc::app::NotificationBackend::page_size() const {
     return kBrowserPageSize;
 }
 
+ncc::app::AppsModel* ncc::app::NotificationBackend::apps() {
+    return &apps_model;
+}
+
 int ncc::app::NotificationBackend::live_count() const {
     return live_total;
 }
@@ -273,6 +294,7 @@ void ncc::app::NotificationBackend::clear_lists() {
         section->clear();
     }
     browser_section.clear();
+    apps_model.update({});
     count_from_overview();
     Q_EMIT browserPageChanged();
 }
@@ -322,26 +344,32 @@ void ncc::app::NotificationBackend::refresh() {
     // each time.
     const QDate today = QDate::currentDate();
     std::vector<Query> queries;
-    if (overview_open) {
+    if (view == View::kOverview) {
         for (const NotificationSection* section : overview_sections) {
             queries.push_back(Query{*ncc::app::section_filter(section->category(), section->day(), today), 0,
-                                    static_cast<std::uint64_t>(kOverviewRows)});
+                                    static_cast<std::uint64_t>(kOverviewRows), std::nullopt});
         }
     } else {
-        queries.push_back(Query{*ncc::app::section_filter(browser_section.category(), browser_section.day(), today),
-                                static_cast<std::uint64_t>(page) * kBrowserPageSize,
-                                static_cast<std::uint64_t>(kBrowserPageSize)});
+        if (view == View::kCategory || view == View::kApp) {
+            Query browsed{*ncc::app::section_filter(browser_section.category(), browser_section.day(), today),
+                          static_cast<std::uint64_t>(page) * kBrowserPageSize, static_cast<std::uint64_t>(kBrowserPageSize),
+                          std::nullopt};
+            if (view == View::kApp) {
+                browsed.app = browser_section.app_name().toStdString();
+            }
+            queries.push_back(browsed);
+        }
         // The sidebar's and tray's totals, and for the unread categories their newest notification
         // (Mark All as Read's cutoff). Limit 0 returns only the count.
         for (const char* category : kCategories) {
             const QString name = QString::fromLatin1(category);
             queries.push_back(Query{*ncc::app::section_filter(name, QString(), today), 0,
-                                    name == QStringLiteral("dismissed") ? 0u : 1u});
+                                    name == QStringLiteral("dismissed") ? 0u : 1u, std::nullopt});
         }
     }
 
     const std::int64_t started = QDateTime::currentSecsSinceEpoch();
-    QtConcurrent::run(fetch, path.toStdString(), generation, !is_connected, queries)
+    QtConcurrent::run(fetch, path.toStdString(), generation, !is_connected, view == View::kApps, queries)
         // Runs on this object's (the UI) thread; dropped if the backend is destroyed first.
         .then(this, [this, started](const RefreshOutcome& outcome) {
             request_in_flight = false;
@@ -354,30 +382,38 @@ void ncc::app::NotificationBackend::refresh() {
                 shown_as_of = started;
             }
             // A switch of view bumps the generation, so this is the view that is still open.
-            if (outcome.ok && overview_open) {
+            const bool browsing = view == View::kCategory || view == View::kApp;
+            if (outcome.ok && view == View::kOverview) {
                 for (qsizetype i = 0; i < overview_sections.size(); ++i) {
                     const auto& result = outcome.pages[static_cast<std::size_t>(i)];
                     overview_sections[i]->update(result.notifications, result.total);
                 }
                 count_from_overview();
             } else if (outcome.ok) {
-                const auto& browsed = outcome.pages.front();
-                browser_section.update(browsed.notifications, browsed.total);
-                const auto count = [&outcome](std::size_t i) {
-                    return static_cast<int>(std::min<std::uint64_t>(outcome.pages[1 + i].total,
+                // The browsed page (if any) comes first, then the three counts.
+                const std::size_t first_count = browsing ? 1 : 0;
+                const auto count = [&outcome, first_count](std::size_t i) {
+                    return static_cast<int>(std::min<std::uint64_t>(outcome.pages[first_count + i].total,
                                                                     std::numeric_limits<int>::max()));
                 };
                 set_counts(count(0), count(1), count(2));  // In kCategories' order.
-                const auto newest = [&outcome](std::size_t i) {
-                    const auto& rows = outcome.pages[1 + i].notifications;
+                const auto newest = [&outcome, first_count](std::size_t i) {
+                    const auto& rows = outcome.pages[first_count + i].notifications;
                     return rows.empty() ? std::int64_t{-1} : rows.front().created_at;  // Newest first.
                 };
                 newest_live = newest(0);
                 newest_expired = newest(1);
-                Q_EMIT browserPageChanged();  // The page count follows the total.
-                if (page > 0 && page >= browser_page_count()) {
-                    // Notifications went away, and this page with them: show the last one.
-                    showPage(browser_page_count() - 1);
+                if (view == View::kApps) {
+                    apps_model.update(outcome.apps);
+                }
+                if (browsing) {
+                    const auto& browsed = outcome.pages.front();
+                    browser_section.update(browsed.notifications, browsed.total);
+                    Q_EMIT browserPageChanged();  // The page count follows the total.
+                    if (page > 0 && page >= browser_page_count()) {
+                        // Notifications went away, and this page with them: show the last one.
+                        showPage(browser_page_count() - 1);
+                    }
                 }
             } else {
                 clear_lists();  // Unknown while disconnected; the page says why.
@@ -395,11 +431,29 @@ void ncc::app::NotificationBackend::refresh() {
 }
 
 void ncc::app::NotificationBackend::showOverview() {
-    if (overview_open) {
+    if (view == View::kOverview) {
         return;
     }
     ++generation;  // Answers for the browser are no use now.
-    overview_open = true;
+    view = View::kOverview;
+    refresh();
+}
+
+void ncc::app::NotificationBackend::showApps() {
+    if (view == View::kApps) {
+        return;
+    }
+    ++generation;  // Answers for the previous view are no use now.
+    view = View::kApps;
+    refresh();
+}
+
+void ncc::app::NotificationBackend::openApp(const QString& app_name) {
+    ++generation;
+    view = View::kApp;
+    browser_section.set_filter(QStringLiteral("all"), QString(), app_name);
+    page = 0;
+    Q_EMIT browserPageChanged();
     refresh();
 }
 
@@ -408,8 +462,8 @@ void ncc::app::NotificationBackend::openCategory(const QString& category, const 
         return;  // Unknown category or day.
     }
     ++generation;  // Answers for the previous view are no use now.
-    overview_open = false;
-    browser_section.set_filter(category, day);
+    view = View::kCategory;
+    browser_section.set_filter(category, day, QString());
     page = 0;
     Q_EMIT browserPageChanged();
     refresh();
@@ -441,6 +495,24 @@ void ncc::app::NotificationBackend::run_action(Work work) {
 
 void ncc::app::NotificationBackend::dismiss(qint64 id) {
     if (path.isEmpty()) {
+        return;
+    }
+    if (view == View::kApp) {
+        // Every status is listed here: the row stays, now dismissed.
+        const ncc::Notification* shown = browser_section.notifications()->find(id);
+        if (shown == nullptr || !is_unread(shown->status)) {
+            return;
+        }
+        const ncc::NotificationStatus status = shown->status;
+        const std::optional<std::int64_t> updated_at = shown->updated_at;
+        ++generation;
+        browser_section.notifications()->set_status(id, ncc::NotificationStatus::kDismissed);
+        if (status == ncc::NotificationStatus::kOpen) {
+            set_counts(std::max(0, live_total - 1), expired_total, dismissed_total + 1);
+        } else {
+            set_counts(live_total, std::max(0, expired_total - 1), dismissed_total + 1);
+        }
+        run_action([socket = path.toStdString(), id, updated_at]() { return dismiss_on_server(socket, id, updated_at); });
         return;
     }
     // What the user was shown, before the row goes.
@@ -522,7 +594,46 @@ void ncc::app::NotificationBackend::clearHistory() {
         browser_section.clear();
     }
     set_counts(live_total, expired_total, 0);
-    run_action([socket = path.toStdString()]() { return delete_dismissed_on_server(socket); });
+    run_action([socket = path.toStdString()]() { return delete_dismissed_on_server(socket, std::nullopt); });
+}
+
+void ncc::app::NotificationBackend::markAppRead() {
+    if (path.isEmpty() || view != View::kApp || shown_as_of == 0) {
+        return;
+    }
+    // This app's unread notifications as of the last refresh: none that arrived or was replaced
+    // since it began.
+    const ncc::NotificationFilter filter{{ncc::NotificationStatus::kOpen, ncc::NotificationStatus::kExpired},
+                                         std::nullopt, shown_as_of, shown_as_of,
+                                         browser_section.app_name().toStdString()};
+    ++generation;
+    NotificationModel* rows = browser_section.notifications();
+    for (const std::int64_t id : rows->ids()) {
+        const ncc::Notification* row = rows->find(id);
+        if (row != nullptr && is_unread(row->status)) {
+            rows->set_status(id, ncc::NotificationStatus::kDismissed);
+        }
+    }
+    run_action([socket = path.toStdString(), filter]() { return dismiss_matching_on_server(socket, filter); });
+}
+
+void ncc::app::NotificationBackend::clearAppHistory() {
+    if (path.isEmpty() || view != View::kApp) {
+        return;
+    }
+    ++generation;
+    NotificationModel* rows = browser_section.notifications();
+    int removed = 0;
+    for (const std::int64_t id : rows->ids()) {
+        const ncc::Notification* row = rows->find(id);
+        if (row != nullptr && !is_unread(row->status) && browser_section.remove(id)) {
+            ++removed;
+        }
+    }
+    set_counts(live_total, expired_total, std::max(0, dismissed_total - removed));
+    run_action([socket = path.toStdString(), app = browser_section.app_name().toStdString()]() {
+        return delete_dismissed_on_server(socket, app);
+    });
 }
 
 void ncc::app::NotificationBackend::open(qint64 id) {

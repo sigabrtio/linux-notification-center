@@ -382,6 +382,59 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         CHECK(open.at(0).at("summary") == "keep");
     }
 
+    SECTION("the apps list, and one app's notifications") {
+        REQUIRE(nc_test::send_notification_with_icon(app, "Mail App", "first", "mail-unread", "org.kde.kmail2", true,
+                                                     nullptr) != 0);
+        REQUIRE(nc_test::send_notification(app, "Mail App", "second", "") != 0);
+        REQUIRE(nc_test::send_notification(app, "beta", "b", "") != 0);
+        REQUIRE(nc_test::send_notification(app, "Alpha/Two", "a", "") != 0);
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications", 200).size() == 4; }, 5s));
+
+        const auto apps = get_json(client, "/v1/apps", 200);
+        REQUIRE(apps.size() == 3);
+        CHECK(apps.at(0).at("app_name") == "Alpha/Two");  // Alphabetical, ignoring case.
+        CHECK(apps.at(1).at("app_name") == "beta");
+        const auto& mail = apps.at(2);
+        CHECK(mail.at("app_name") == "Mail App");
+        CHECK(mail.at("app_icon") == "mail-unread");  // The second sent none: the first's stays.
+        CHECK(mail.at("desktop_entry") == "org.kde.kmail2");
+        CHECK(mail.at("total") == 2);
+        CHECK(mail.at("open") == 2);
+        CHECK(mail.at("expired") == 0);
+        CHECK(mail.at("first_seen_at").get<std::int64_t>() > 0);
+        CHECK(mail.at("last_seen_at").get<std::int64_t>() >= mail.at("first_seen_at").get<std::int64_t>());
+
+        // One app's notifications, by its URL-encoded name, newest first, paged, with the total.
+        auto res = client.Get("/v1/notifications/Mail%20App?limit=1");
+        REQUIRE(res);
+        CHECK(res->status == 200);
+        CHECK(res->get_header_value("X-Total-Count") == "2");
+        const auto page = json::parse(res->body);
+        REQUIRE(page.size() == 1);
+        CHECK(page.at(0).at("summary") == "second");
+        CHECK(get_json(client, "/v1/notifications/Mail%20App?offset=1", 200).at(0).at("summary") == "first");
+        CHECK(get_json(client, "/v1/notifications/Alpha%2FTwo", 200).size() == 1);
+        CHECK(get_json(client, "/v1/notifications/nobody", 200).empty());
+        // Every status by default, and the usual filters.
+        const auto first_id = get_json(client, "/v1/notifications/Mail%20App?offset=1", 200).at(0).at("id").get<std::int64_t>();
+        REQUIRE(client.Post("/v1/notifications/" + std::to_string(first_id) + "/dismiss"));
+        CHECK(get_json(client, "/v1/notifications/Mail%20App", 200).size() == 2);
+        CHECK(get_json(client, "/v1/notifications/Mail%20App?status=open", 200).size() == 1);
+        CHECK(get_json(client, "/v1/notifications?app_name=beta", 200).size() == 1);
+
+        // Bulk dismiss and delete can name the app.
+        res = client.Post("/v1/notifications/dismiss?app_name=Mail%20App", "", "text/plain");
+        REQUIRE(res);
+        CHECK(json::parse(res->body) == json{{"dismissed", 1}});
+        CHECK(get_json(client, "/v1/notifications?status=open", 200).size() == 2);  // beta's and Alpha/Two's.
+        res = client.Delete("/v1/notifications?status=dismissed&app_name=Mail%20App");
+        REQUIRE(res);
+        CHECK(json::parse(res->body) == json{{"deleted", 2}});
+        const auto after = get_json(client, "/v1/apps", 200);
+        REQUIRE(after.size() == 3);  // Still known, with nothing stored.
+        CHECK(after.at(2).at("total") == 0);
+    }
+
     SECTION("dismiss moves a notification from open to dismissed") {
         REQUIRE(nc_test::send_notification(app, "mail", "Read me", "") == 42);
         REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications?status=open", 200).size() == 1; }, 5s));

@@ -18,6 +18,10 @@ RowLayout {
 
     // False for notifications that are already dismissed: no dismiss button.
     property bool dismissable: true
+    // The title in bold (an unread notification in a list that shows every status).
+    property bool emphasized: true
+    // Shows an "Expired" badge.
+    property bool expired: false
 
     signal dismissRequested()
     signal openRequested()
@@ -62,7 +66,7 @@ RowLayout {
             Layout.fillWidth: true
             text: notification.summary
             textFormat: Text.PlainText
-            font.bold: true
+            font.bold: notification.emphasized
             font.underline: textHover.hovered
             elide: Text.ElideRight
         }
@@ -78,6 +82,24 @@ RowLayout {
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight
+        }
+    }
+
+    // Timed out without being dismissed.
+    Controls.Label {
+        visible: notification.expired
+        text: i18nc("@info:status a notification", "Expired")
+        font: Kirigami.Theme.smallFont
+        color: Kirigami.Theme.neutralTextColor
+        leftPadding: Kirigami.Units.smallSpacing
+        rightPadding: Kirigami.Units.smallSpacing
+        topPadding: Kirigami.Units.smallSpacing / 2
+        bottomPadding: Kirigami.Units.smallSpacing / 2
+        background: Rectangle {
+            radius: height / 2
+            color: "transparent"
+            border.width: 1
+            border.color: Kirigami.Theme.neutralTextColor
         }
     }
 

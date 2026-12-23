@@ -71,7 +71,7 @@ implementations in `src/lib/`.
 | Component | Files | Responsibility |
 |---|---|---|
 | `SqliteWrapper` | `sqlite_wrapper.hpp/.cpp` | Owns the SQLite connection. Runs an init script on open, executes statements with `?` placeholders bound from `SqliteParams` (never pasted into SQL), and returns `cgrapht::Result<…, SqliteError>` instead of throwing. |
-| `NotificationRepository` | `notification.hpp`, `notification.cpp` | The data access layer: `record_notification` (new or replaced), `record_close`, `dismiss` and `dismiss_matching` (unread notifications become `DISMISSED`; they report which were `OPEN`), `update_status`, `batch_update_status` (it and `dismiss` can require the `updated_at` the client saw), `list_notifications` (a `NotificationFilter`: statuses and an optional creation-time range; with history), `count_notifications` (same filter), `read_consistently` (runs several reads in one transaction, so a page and its total agree), `delete_by_status`; each write is one transaction. Turns wrapper errors into `std::runtime_error`. Holds only a reference to the wrapper, so several repositories can share one connection. |
+| `NotificationRepository` | `notification.hpp`, `notification.cpp` | The data access layer: `record_notification` (new or replaced), `record_close`, `dismiss` and `dismiss_matching` (unread notifications become `DISMISSED`; they report which were `OPEN`), `update_status`, `batch_update_status` (it and `dismiss` can require the `updated_at` the client saw), `list_notifications` (a `NotificationFilter`: statuses, an optional creation-time range and an optional app; with history), `count_notifications` (same filter), `read_consistently` (runs several reads in one transaction, so a page and its total agree), `delete_by_status` (optionally one app's), `list_apps` (the apps table with counts); recording a notification also upserts its app. Each write is one transaction. Turns wrapper errors into `std::runtime_error`. Holds only a reference to the wrapper, so several repositories can share one connection. |
 | `NotificationListener` | `notification.hpp`, `notification_listener.cpp` | Connects to the session bus with sd-bus, turns the connection into a bus monitor, and runs a worker thread that pairs each `Notify` call with the server's reply and stores the result. `open()` / `close()`. |
 | `NotificationCloser` | `notification.hpp`, `notification_listener.cpp` | A second, ordinary bus connection (the monitor cannot send) that asks the notification server to close the popups of notifications dismissed through the API: `CloseNotification(dbus_id)`, sent to the unique name that showed it, without waiting for an answer. Skips notifications from another login's bus, whose ids could now name someone else's popup. |
 | `NotificationCenterServer` | `notification.hpp`, `notification_server.cpp` | Top-level object. Owns a listener, a closer and a repository, binds the Unix socket and serves the HTTP API with cpp-httplib. `start()` / `stop()`. |
@@ -196,11 +196,13 @@ HTTP/1.1 with JSON bodies, on a Unix domain socket. There is no TCP listener.
 | Method and path | Success | Notes |
 |---|---|---|
 | `GET /v1/ping` | `200 {"status":"ok","version":"0.1.0"}` | Health check. |
-| `GET /v1/notifications` | `200 [ notification, ... ]` | Newest first (by `created_at`, then `id`), each with its status history. Query parameters: `status`, one or more statuses, comma-separated (`status=open,expired`) and/or repeated, any case; without it, every status. `created_at_gte` and `created_at_lt` (Unix seconds, each optional) keep notifications created at or after, and before, a time; `updated_at_lt` keeps those whose content was last set (created or replaced) before a time. `offset` (default 0) and `limit` (default 50, at most 1000) count notifications. Header `X-Total-Count`: how many match the filter in all, read in the same transaction as the page; `limit=0` asks for only the count. |
+| `GET /v1/notifications` | `200 [ notification, ... ]` | Newest first (by `created_at`, then `id`), each with its status history. Query parameters: `status`, one or more statuses, comma-separated (`status=open,expired`) and/or repeated, any case; without it, every status. `created_at_gte` and `created_at_lt` (Unix seconds, each optional) keep notifications created at or after, and before, a time; `updated_at_lt` keeps those whose content was last set (created or replaced) before a time; `app_name` keeps one app's (exact match). `offset` (default 0) and `limit` (default 50, at most 1000) count notifications. Header `X-Total-Count`: how many match the filter in all, read in the same transaction as the page; `limit=0` asks for only the count. |
+| `GET /v1/notifications/{app_name}` | `200 [ notification, ... ]` | One app's notifications, every status by default, newest first: the same as `GET /v1/notifications?app_name=...`, with the same parameters, paging and `X-Total-Count`. The name is URL-encoded (`Telegram%20Desktop`); it may contain a slash (`%2F`). |
+| `GET /v1/apps` | `200 [ app, ... ]` | Every app that has sent a notification, alphabetical (ignoring case): `{"app_name", "app_icon", "desktop_entry", "first_seen_at", "last_seen_at", "total", "open", "expired"}`. `app_icon` and `desktop_entry` are the latest non-empty ones the app sent (an icon name or path, and its `.desktop` file name); `total`, `open` and `expired` count its notifications stored now. An app stays listed after its history is cleared, with `total` 0. |
 | `POST /v1/notifications/{id}/dismiss?updated_at=T` | `204` | With `updated_at` (optional; what the client showed), a notification replaced since is left alone: `409`. Otherwise, if the notification is unread (`OPEN` or `EXPIRED`), sets it `DISMISSED` (with a history entry); a handled one keeps its status. Then, if it was `OPEN`, closes its popup on the desktop. `404` for an unknown id. |
-| `POST /v1/notifications/dismiss` | `200 {"dismissed": N}` | Dismisses every unread notification matching `status` (`open` and/or `expired`; default both; others are a `400`), `created_at_gte`, `created_at_lt` and `updated_at_lt`, in one transaction, then closes the popups of the `OPEN` ones. Clients send `created_at_lt` just past the newest notification they showed and `updated_at_lt` as of their last refresh, so one that arrived or was replaced since is not dismissed unseen. |
+| `POST /v1/notifications/dismiss` | `200 {"dismissed": N}` | Dismisses every unread notification matching `status` (`open` and/or `expired`; default both; others are a `400`), `created_at_gte`, `created_at_lt`, `updated_at_lt` and `app_name`, in one transaction, then closes the popups of the `OPEN` ones. Clients send `created_at_lt` just past the newest notification they showed and `updated_at_lt` as of their last refresh, so one that arrived or was replaced since is not dismissed unseen. |
 | `PATCH /v1/notifications` | `200 {"updated": N}` | Batch status change. Body: `[{"notification_id": 1, "status": "DISMISSED", "updated_at": T}, ...]`, at most 1000 entries; `status` is any of the five statuses (any case). `updated_at` (optional) is what the client showed: if any listed notification was replaced since, nothing changes and the answer is `409 {"error": ..., "conflicts": [ids]}`. The whole body is checked first and then applied in one SQL statement, so either every entry applies or none does. `N` counts notifications whose status changed; unknown ids are ignored and, for a repeated id, the last entry wins. Clients send the ids they show, so a notification that arrived meanwhile is never changed unseen. Changes stored statuses only: it closes no popups. |
-| `DELETE /v1/notifications?status=dismissed,closed_by_app,closed_undefined` | `200 {"deleted": N}` | Deletes every notification with any of these statuses, with its history (clears history). `status` is required and may not include `open` or `expired`: unread notifications cannot be deleted. |
+| `DELETE /v1/notifications?status=dismissed,closed_by_app,closed_undefined` | `200 {"deleted": N}` | Deletes every notification with any of these statuses (only one app's with `app_name`), with its history (clears history). `status` is required and may not include `open` or `expired`: unread notifications cannot be deleted. |
 
 The statuses:
 
@@ -272,6 +274,9 @@ curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" 'http://localhost
 # Dismissed since midnight, with the total in the headers:
 curl -i --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" "http://localhost/v1/notifications?status=dismissed&created_at_gte=$(date -d 'today 00:00' +%s)&limit=10"
 curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" -X POST http://localhost/v1/notifications/1/dismiss
+# The apps, with their icons and counts; then one app's notifications (name URL-encoded):
+curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" http://localhost/v1/apps
+curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" 'http://localhost/v1/notifications/Telegram%20Desktop?limit=10'
 # Mark everything unread up to now as read (and close those popups):
 curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" -X POST "http://localhost/v1/notifications/dismiss?created_at_lt=$(date +%s)"
 curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" -X PATCH -d '[{"notification_id":2,"status":"DISMISSED"},{"notification_id":3,"status":"OPEN"}]' http://localhost/v1/notifications
@@ -286,7 +291,7 @@ The host part of the URL (`localhost`) is ignored; the socket decides where the 
 
 ## Storage
 
-Two tables. `nc::notifications_schema()` creates the first version of `notifications`; then
+Three tables. `nc::notifications_schema()` creates the first version of `notifications`; then
 `nc::upgrade_notifications_schema()` applies the migrations that came later. The current shape:
 
 ```sql
@@ -322,6 +327,16 @@ CREATE TABLE status_history (
     changed_at      INTEGER NOT NULL
 );
 CREATE INDEX idx_status_history_notification ON status_history (notification_id, id DESC);
+
+CREATE INDEX idx_notifications_app_created ON notifications (app_name, created_at DESC, id DESC);
+
+CREATE TABLE apps (
+    app_name      TEXT    NOT NULL PRIMARY KEY,
+    app_icon      TEXT    NOT NULL,  -- Notify's app_icon, latest non-empty
+    desktop_entry TEXT    NOT NULL,  -- the "desktop-entry" hint, latest non-empty
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at  INTEGER NOT NULL
+);
 ```
 
 - A new notification takes `MAX(id) + 1` as its `id`, inside the same transaction as its insert.
@@ -329,8 +344,13 @@ CREATE INDEX idx_status_history_notification ON status_history (notification_id,
   The first row is `OPEN` at `created_at`.
 - Listing pages the notifications first (a CTE with `LIMIT`/`OFFSET`), then joins their history,
   so paging counts notifications, not history rows.
-- The indexes serve the two query shapes: "these statuses, newest first, one page at a time",
-  and "all statuses, newest first".
+- The indexes serve the query shapes: "these statuses, newest first, one page at a time",
+  "all statuses, newest first", and "one app's, newest first".
+- Recording a notification (new or replaced) upserts its app into `apps` in the same
+  transaction: `INSERT ... ON CONFLICT (app_name) DO UPDATE`, keeping the stored icon and desktop
+  entry when the new notification sends none (the `image-path` hint is left out: it is usually
+  a picture for that one notification, not the app's icon). `GET /v1/apps` joins the counts on.
+  Clearing history deletes notifications, not apps.
 
 **Migrations** live in a list in `upgrade_notifications_schema()`; migration *i* takes the table
 from version *i* to *i + 1*. SQLite's `PRAGMA user_version` records the current version, so each
@@ -342,6 +362,7 @@ Existing rows are kept. New migrations are appended; applied ones are never edit
 | 0 | `notifications (id, dbus_id, app_name, summary, body, created_at, status)`, statuses `OPEN`/`DISMISSED`. |
 | 1 | `app_icon`, `desktop_entry` columns. |
 | 2 | Rebuilds `notifications` with the shape above (SQLite cannot change a primary key in place) and adds `status_history`. Old rows keep their `id`, text and status. Their unknown identity becomes `bus_id`/`sender_id` `'migrated'`, `serial` = `id`, `server_name` `'migrated:<id>'`, so they stay unique and never match a new close. `desktop_entry` moves into `hints`. Each gets an `OPEN` history entry (plus its current status if not open). |
+| 3 | `apps` table, filled in from the stored notifications (each app's latest non-empty icon and desktop entry, first and last time seen); index on `notifications (app_name, created_at DESC, id DESC)`. |
 
 Migrations run before the server starts, while the daemon is still single-threaded.
 
@@ -432,10 +453,10 @@ journalctl --user -u notification-centerd -f
 | Target | Covers |
 |---|---|
 | `sqlite_wrapper_test` | Statements, row mapping, parameter binding (including hostile strings), error codes; transactions commit, roll back on `false` or a throw, refuse to nest, and make other threads wait. |
-| `notification_repository_test` | Every column round trip, identity and the unique keys, replacements (including reopening), closes (only open ones, matched on bus + server + id), status history, listing and counting by status set and creation-time range, dismissing (unread only, reporting which were open), `updated_at` checks on dismissals and batch updates (all or nothing), paging, batch status updates, delete by status with history, a failed write leaving nothing behind, migrating version 0 and 1 databases, error reporting. |
+| `notification_repository_test` | Every column round trip, identity and the unique keys, replacements (including reopening), closes (only open ones, matched on bus + server + id), status history, listing and counting by status set and creation-time range, dismissing (unread only, reporting which were open), `updated_at` checks on dismissals and batch updates (all or nothing), paging, batch status updates, delete by status with history, a failed write leaving nothing behind, migrating version 0 and 1 databases (including filling in the apps table), the apps table (latest icon kept, counts, alphabetical, kept after clearing), filtering by app, error reporting. |
 | `notification_test` | Status string conversions. |
 | `notification_listener_test` | End to end on a **private `dbus-daemon`**: a fake notification server answers `Notify` and emits `NotificationClosed`. The listener must store exactly the accepted notifications with their identity, every argument and hints of every D-Bus shape; update a replaced one in place; and set the status each close reason stands for. |
-| `notification_server_test` | End to end from the bus to the HTTP API over a temporary Unix socket: every field, status sets and history, creation-time ranges, paging with `X-Total-Count`, dismissing (404 for unknown ids) and closing the popup (the server's reason-3 answer leaves it `DISMISSED`), bulk dismissing up to a cutoff, never closing another login's popups, `409` for a stale `updated_at`, batch updates, deleting by status, error responses, socket permissions, refusing a second instance, replacing a stale socket, never overwriting a regular file. |
+| `notification_server_test` | End to end from the bus to the HTTP API over a temporary Unix socket: every field, status sets and history, creation-time ranges, paging with `X-Total-Count`, dismissing (404 for unknown ids) and closing the popup (the server's reason-3 answer leaves it `DISMISSED`), bulk dismissing up to a cutoff, the apps list and one app's notifications by URL-encoded name (and app-scoped dismiss and delete), never closing another login's popups, `409` for a stale `updated_at`, batch updates, deleting by status, error responses, socket permissions, refusing a second instance, replacing a stale socket, never overwriting a regular file. |
 | `instance_lock_test` | Exclusivity within and across processes, release on destruction and after a simulated crash. |
 | `version_test`, `cgrapht_smoke_test` | Build sanity checks. |
 

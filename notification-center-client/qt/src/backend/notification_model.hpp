@@ -90,6 +90,7 @@ namespace ncc::app {
             kEndsAppRole,    // Last row of an app group (only when grouping by app).
             kOpensRole,      // describe() of its click_target(): what clicking it opens.
             kBodyMarkupRole, // body_markup() of the body: safe StyledText for display.
+            kStatusRole,     // Its status in lower case: "open", "expired", "dismissed", "closed_by_app", ...
         };
         Q_ENUM(Role)
 
@@ -119,6 +120,10 @@ namespace ncc::app {
 
         // Removes the notification with this id; false if there is none.
         bool remove(std::int64_t id);
+
+        // Sets the status of the notification with this id (e.g. dismissed, in a list that keeps
+        // dismissed ones); false if there is none.
+        bool set_status(std::int64_t id, ncc::NotificationStatus status);
 
         // Sets the day the day groups are relative to (normally the current date), regrouping
         // rows if it changed. Call it again after midnight.

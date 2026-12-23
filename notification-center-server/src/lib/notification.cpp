@@ -86,6 +86,10 @@ namespace {
             params.emplace_back(*filter.updated_at_lt);
             condition += " AND updated_at < ?" + std::to_string(params.size());
         }
+        if (filter.app_name) {
+            params.emplace_back(*filter.app_name);
+            condition += " AND app_name = ?" + std::to_string(params.size());
+        }
         return condition;
     }
 
@@ -131,6 +135,23 @@ namespace {
         }
         dismissal.dismissed = rows.size();
         return dismissal;
+    }
+
+    // Inside a transaction: adds the notification's app to the apps table, or updates its entry.
+    // An empty icon or desktop entry keeps the one stored (not every notification sends them).
+    void upsert_app(nc::SqliteWrapper& db, const nc::Notification& notification) {
+        value_or_throw(db.update(R"sql(
+            INSERT INTO apps (app_name, app_icon, desktop_entry, first_seen_at, last_seen_at)
+            VALUES (?1, ?2, ?3, ?4, ?4)
+            ON CONFLICT (app_name) DO UPDATE SET
+                app_icon      = CASE WHEN excluded.app_icon <> '' THEN excluded.app_icon ELSE apps.app_icon END,
+                desktop_entry = CASE WHEN excluded.desktop_entry <> '' THEN excluded.desktop_entry
+                                     ELSE apps.desktop_entry END,
+                last_seen_at  = MAX(apps.last_seen_at, excluded.last_seen_at)
+        )sql",
+            {notification.app_name, notification.app_icon, nc::string_hint(notification, "desktop-entry"),
+             notification.created_at}),
+            "recording the app");
     }
 
     // Commits, or throws if the transaction itself (BEGIN/COMMIT) failed.
@@ -332,6 +353,33 @@ void nc::upgrade_notifications_schema(nc::SqliteWrapper& db) {
             INSERT INTO status_history (notification_id, status, changed_at)
                 SELECT id, status, created_at FROM notifications WHERE status <> 'OPEN';
         )sql",
+
+        // 3: the apps that sent notifications, with their icon, kept up to date on every Notify;
+        // filled in from the notifications already stored (each app's latest non-empty icon and
+        // desktop entry). An index for listing one app's notifications.
+        R"sql(
+            CREATE TABLE apps (
+                app_name      TEXT    NOT NULL PRIMARY KEY,
+                app_icon      TEXT    NOT NULL,
+                desktop_entry TEXT    NOT NULL,
+                first_seen_at INTEGER NOT NULL,
+                last_seen_at  INTEGER NOT NULL
+            );
+            INSERT INTO apps (app_name, app_icon, desktop_entry, first_seen_at, last_seen_at)
+                SELECT n.app_name,
+                       COALESCE((SELECT i.app_icon FROM notifications i
+                                 WHERE i.app_name = n.app_name AND i.app_icon <> ''
+                                 ORDER BY i.updated_at DESC, i.id DESC LIMIT 1), ''),
+                       COALESCE((SELECT json_extract(d.hints, '$."desktop-entry"') FROM notifications d
+                                 WHERE d.app_name = n.app_name
+                                   AND json_type(d.hints, '$."desktop-entry"') = 'text'
+                                   AND json_extract(d.hints, '$."desktop-entry"') <> ''
+                                 ORDER BY d.updated_at DESC, d.id DESC LIMIT 1), ''),
+                       MIN(n.created_at), MAX(n.updated_at)
+                FROM notifications n
+                GROUP BY n.app_name;
+            CREATE INDEX idx_notifications_app_created ON notifications (app_name, created_at DESC, id DESC);
+        )sql",
     };
 
     const auto versions = value_or_throw(
@@ -383,6 +431,7 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
             if (status != nc::NotificationStatus::kOpen) {
                 add_history(db_, id, nc::NotificationStatus::kOpen, notification.created_at);
             }
+            upsert_app(db_, notification);
             result = {id, true};
             return true;
         }
@@ -408,6 +457,7 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
             throw std::runtime_error("record_notification insert returned no id");
         }
         add_history(db_, ids.front(), nc::NotificationStatus::kOpen, notification.created_at);
+        upsert_app(db_, notification);
         result = {ids.front(), false};
         return true;
     }), "record_notification");
@@ -565,7 +615,7 @@ nc::BatchUpdateResult nc::NotificationRepository::batch_update_status(const std:
 // Newest first, and each one's history newest first.
 std::vector<nc::Notification> nc::NotificationRepository::list_notifications_by_status(
     const std::vector<nc::NotificationStatus>& statuses, std::uint64_t offset, std::uint64_t limit) {
-    return list_notifications(nc::NotificationFilter{statuses, std::nullopt, std::nullopt, std::nullopt}, offset, limit);
+    return list_notifications(nc::NotificationFilter{statuses, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, offset, limit);
 }
 
 void nc::NotificationRepository::read_consistently(const std::function<void()>& body) {
@@ -639,21 +689,45 @@ std::vector<nc::Notification> nc::NotificationRepository::list_notifications(con
     return notifications;
 }
 
-std::uint64_t nc::NotificationRepository::delete_by_status(const std::vector<nc::NotificationStatus>& statuses) {
+std::uint64_t nc::NotificationRepository::delete_by_status(const std::vector<nc::NotificationStatus>& statuses,
+                                                          const std::optional<std::string>& app_name) {
     if (statuses.empty()) {
         return 0;
     }
     nc::SqliteParams params;
-    const std::string in_list = status_placeholders(statuses, 1, params);
+    const std::string condition =
+        filter_condition(nc::NotificationFilter{statuses, std::nullopt, std::nullopt, std::nullopt, app_name}, params);
     std::uint64_t deleted = 0;
     commit_or_throw(db_.transaction([&] {
         value_or_throw(db_.update("DELETE FROM status_history WHERE notification_id IN "
-                                  "(SELECT id FROM notifications WHERE status IN (" + in_list + "))",
+                                  "(SELECT id FROM notifications WHERE " + condition + ")",
                                   params),
                        "delete_by_status history");
-        deleted = value_or_throw(db_.update("DELETE FROM notifications WHERE status IN (" + in_list + ")", params),
+        deleted = value_or_throw(db_.update("DELETE FROM notifications WHERE " + condition, params),
                                  "delete_by_status");
         return true;
     }), "delete_by_status");
     return deleted;
+}
+
+std::vector<nc::AppSummary> nc::NotificationRepository::list_apps() {
+    // NOCASE: "discord" next to "Discord"; then exact order, so the order is stable.
+    return value_or_throw(db_.query<nc::AppSummary>(R"sql(
+        SELECT a.app_name, a.app_icon, a.desktop_entry, a.first_seen_at, a.last_seen_at,
+               COUNT(n.id),
+               COALESCE(SUM(n.status = 'OPEN'), 0),
+               COALESCE(SUM(n.status = 'EXPIRED'), 0)
+        FROM apps a
+        LEFT JOIN notifications n ON n.app_name = a.app_name
+        GROUP BY a.app_name
+        ORDER BY a.app_name COLLATE NOCASE, a.app_name
+    )sql",
+        [](nc::Statement& stmt) {
+            return nc::AppSummary{column_text(stmt.get(), 0), column_text(stmt.get(), 1), column_text(stmt.get(), 2),
+                                  sqlite3_column_int64(stmt.get(), 3), sqlite3_column_int64(stmt.get(), 4),
+                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 5)),
+                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 6)),
+                                  static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 7))};
+        },
+        {}), "list_apps");
 }

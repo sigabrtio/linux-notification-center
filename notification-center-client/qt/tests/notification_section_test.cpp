@@ -39,6 +39,7 @@ private Q_SLOTS:
 void NotificationSectionTest::categories_map_to_statuses() {
     using ncc::NotificationStatus;
     QCOMPARE(ncc::app::section_filter("live", "", kToday)->statuses, std::vector<NotificationStatus>{NotificationStatus::kOpen});
+    QVERIFY(ncc::app::section_filter("all", "", kToday)->statuses.empty());  // Every status.
     QCOMPARE(ncc::app::section_filter("expired", "", kToday)->statuses,
              std::vector<NotificationStatus>{NotificationStatus::kExpired});
     QCOMPARE(ncc::app::section_filter("dismissed", "", kToday)->statuses,
@@ -65,7 +66,7 @@ void NotificationSectionTest::days_map_to_local_midnights() {
 }
 
 void NotificationSectionTest::unknown_categories_and_days_are_refused() {
-    QVERIFY(!ncc::app::section_filter("all", "", kToday).has_value());
+    QVERIFY(!ncc::app::section_filter("everything", "", kToday).has_value());
     QVERIFY(!ncc::app::section_filter("live", "tomorrow", kToday).has_value());
 }
 
@@ -92,15 +93,22 @@ void NotificationSectionTest::a_new_filter_empties_the_list() {
     section.update({notification(1)}, 1);
     QSignalSpy filter_changed(&section, &ncc::app::NotificationSection::filterChanged);
 
-    section.set_filter("dismissed", "older");
+    section.set_filter("dismissed", "older", QString());
     QCOMPARE(section.category(), QStringLiteral("dismissed"));
     QCOMPARE(section.day(), QStringLiteral("older"));
     QCOMPARE(section.notifications()->count(), 0);
     QCOMPARE(section.total(), 0);
     QCOMPARE(filter_changed.count(), 1);
 
-    section.set_filter("dismissed", "older");  // The same: nothing to do.
+    section.set_filter("dismissed", "older", QString());  // The same: nothing to do.
     QCOMPARE(filter_changed.count(), 1);
+
+    // An app is part of the filter.
+    section.update({notification(1)}, 1);
+    section.set_filter("all", "", QStringLiteral("Mail"));
+    QCOMPARE(section.app_name(), QStringLiteral("Mail"));
+    QCOMPARE(section.notifications()->count(), 0);
+    QCOMPARE(filter_changed.count(), 2);
 }
 
 QTEST_GUILESS_MAIN(NotificationSectionTest)

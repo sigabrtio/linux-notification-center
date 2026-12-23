@@ -15,6 +15,8 @@ std::optional<ncc::NotificationFilter> ncc::app::section_filter(const QString& c
     } else if (category == QStringLiteral("dismissed")) {
         filter.statuses = {ncc::NotificationStatus::kDismissed, ncc::NotificationStatus::kClosedByApp,
                            ncc::NotificationStatus::kClosedUndefined};
+    } else if (category == QStringLiteral("all")) {
+        filter.statuses = {};  // No status parameter: every status.
     } else {
         return std::nullopt;
     }
@@ -50,6 +52,10 @@ QString ncc::app::NotificationSection::day() const {
     return day_name;
 }
 
+QString ncc::app::NotificationSection::app_name() const {
+    return app;
+}
+
 ncc::app::NotificationModel* ncc::app::NotificationSection::notifications() {
     return &model;
 }
@@ -58,12 +64,13 @@ int ncc::app::NotificationSection::total() const {
     return total_count;
 }
 
-void ncc::app::NotificationSection::set_filter(const QString& category, const QString& day) {
-    if (category == category_name && day == day_name) {
+void ncc::app::NotificationSection::set_filter(const QString& category, const QString& day, const QString& app_name) {
+    if (category == category_name && day == day_name && app_name == app) {
         return;
     }
     category_name = category;
     day_name = day;
+    app = app_name;
     clear();
     Q_EMIT filterChanged();
 }

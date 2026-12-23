@@ -146,6 +146,16 @@ void NotificationModelTest::exposes_every_field_under_its_role_name() {
     // No link or .desktop file: a click opens the app, by its name.
     QCOMPARE(model->data(row, names.key("opens")).toString(), QStringLiteral("mail"));
     QCOMPARE(model->data(row, names.key("bodyMarkup")).toString(), QStringLiteral("Hi"));
+    QCOMPARE(model->data(row, names.key("status")).toString(), QStringLiteral("open"));
+
+    // A status can change in place (a dismissal in a list that keeps dismissed ones).
+    QSignalSpy changed(model.get(), &QAbstractItemModel::dataChanged);
+    QVERIFY(model->set_status(7, ncc::NotificationStatus::kDismissed));
+    QCOMPARE(model->data(row, names.key("status")).toString(), QStringLiteral("dismissed"));
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(model->set_status(7, ncc::NotificationStatus::kDismissed));  // The same: no signal.
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(!model->set_status(99, ncc::NotificationStatus::kDismissed));
     QCOMPARE(model->data(row, names.key("summary")).toString(), QStringLiteral("New message"));
     QCOMPARE(model->data(row, names.key("body")).toString(), QStringLiteral("Hi"));
     QCOMPARE(model->data(row, names.key("createdAt")).toDateTime(), QDateTime::fromSecsSinceEpoch(at(kToday, 9)));

@@ -4,13 +4,15 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import NotificationCenter
 
-// The window: a sidebar with the four views, and the current view's page.
+// The window: a sidebar with the views, and the current view's page.
 //   All: the overview (the newest of each category and day)
 //   Live / Expired / Dismissed: one category, a page at a time
+//   Apps: a grid of the apps with notifications; clicking one shows its notifications
 Kirigami.ApplicationWindow {
     id: root
 
-    // The sidebar's selection: "all", "live", "expired" or "dismissed".
+    // The sidebar's selection: "all", "live", "expired", "dismissed" or "apps" (also while one
+    // app's page is open).
     property string currentView: "all"
     // The page open over the views ("settings", "about"; empty: none). The sidebar marks it
     // instead of the view (nothing, for About).
@@ -42,18 +44,35 @@ Kirigami.ApplicationWindow {
         showLayer("about", aboutPage);
     }
 
-    // Shows a view; for a category, optionally only one day of it ("today", "yesterday",
-    // "older"), as the overview's "Show all" buttons ask.
-    function showView(view: string, day: string) {
-        // Settings and About are layers over the pages: close them, or they would hide the view.
+    // Settings and About are layers over the pages: close them, or they would hide the view.
+    function closeLayers() {
         while (pageStack.layers.depth > 1) {
             pageStack.layers.pop();
         }
+    }
+
+    // Shows every notification of one app (from the Apps grid, or an app's icon in any list).
+    // The sidebar marks Apps.
+    function showApp(appName: string) {
+        closeLayers();
+        currentView = "apps";
+        markSidebar();
+        NotificationBackend.openApp(appName);
+        pageStack.replace(appPage);
+    }
+
+    // Shows a view; for a category, optionally only one day of it ("today", "yesterday",
+    // "older"), as the overview's "Show all" buttons ask.
+    function showView(view: string, day: string) {
+        closeLayers();
         currentView = view;
         markSidebar();  // Even when the view is the same: the click toggled the entry.
         if (view === "all") {
             NotificationBackend.showOverview();
             pageStack.replace(overviewPage);
+        } else if (view === "apps") {
+            NotificationBackend.showApps();
+            pageStack.replace(appsPage);
         } else {
             NotificationBackend.openCategory(view, day);
             pageStack.replace(categoryPage);
@@ -100,6 +119,13 @@ Kirigami.ApplicationWindow {
                 text: i18nc("@action:inmenu %1 is a number", "Dismissed (%1)", NotificationBackend.dismissedCount)
                 checkable: true
                 readonly property string view: "dismissed"
+                onTriggered: root.showView(view, "")
+            },
+            Kirigami.Action {
+                icon.name: "view-grid"
+                text: i18nc("@action:inmenu", "Apps")
+                checkable: true
+                readonly property string view: "apps"
                 onTriggered: root.showView(view, "")
             },
             Kirigami.Action {
@@ -151,11 +177,32 @@ Kirigami.ApplicationWindow {
         ]
     }
 
+    // The same for one app's history.
+    Kirigami.PromptDialog {
+        id: clearAppHistoryDialog
+        title: i18nc("@title:dialog", "Clear History?")
+        subtitle: i18nc("@info %1 is an app name", "All of %1's dismissed notifications will be deleted, including ones not shown. Its unread notifications are kept. This can't be undone.",
+                        NotificationBackend.browser.appName.length > 0 ? NotificationBackend.browser.appName
+                                                                       : i18nc("@label no app name", "Unknown App"))
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                icon.name: "edit-delete"
+                text: i18nc("@action:button", "Delete History")
+                onTriggered: {
+                    NotificationBackend.clearAppHistory();
+                    clearAppHistoryDialog.close();
+                }
+            }
+        ]
+    }
+
     Component {
         id: overviewPage
         OverviewPage {
             onMoreRequested: (category, day) => root.showView(category, day)
             onClearHistoryRequested: clearHistoryDialog.open()
+            onAppRequested: appName => root.showApp(appName)
         }
     }
 
@@ -163,6 +210,22 @@ Kirigami.ApplicationWindow {
         id: categoryPage
         CategoryPage {
             onClearHistoryRequested: clearHistoryDialog.open()
+            onAppRequested: appName => root.showApp(appName)
+        }
+    }
+
+    Component {
+        id: appsPage
+        AppsPage {
+            onAppRequested: appName => root.showApp(appName)
+        }
+    }
+
+    Component {
+        id: appPage
+        AppPage {
+            onAppsRequested: root.showView("apps", "")
+            onClearHistoryRequested: clearAppHistoryDialog.open()
         }
     }
 

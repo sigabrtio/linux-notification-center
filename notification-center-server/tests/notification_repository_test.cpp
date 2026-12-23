@@ -318,12 +318,12 @@ TEST_CASE("delete_by_status deletes those statuses and their history") {
     REQUIRE(t.repo.record_close(kBus, kServer, 2, NotificationStatus::kClosedByApp));
     REQUIRE(t.repo.record_close(kBus, kServer, 3, NotificationStatus::kExpired));
 
-    CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed, NotificationStatus::kClosedByApp}) == 2);
+    CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed, NotificationStatus::kClosedByApp}, std::nullopt) == 2);
     const auto left = t.repo.list_notifications_by_status(kAll, 0, 10);
     REQUIRE(left.size() == 2);
     CHECK(count(t.db, "SELECT COUNT(*) FROM status_history") == 3);  // 2 OPEN + 1 EXPIRED.
-    CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed}) == 0);
-    CHECK(t.repo.delete_by_status({}) == 0);
+    CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed}, std::nullopt) == 0);
+    CHECK(t.repo.delete_by_status({}, std::nullopt) == 0);
 }
 
 TEST_CASE("Every status can be stored: the schema's CHECK matches the enum") {
@@ -408,6 +408,21 @@ TEST_CASE("Upgrading old databases keeps their rows, and is repeatable") {
     if (old.app_icon == "mail-unread") {  // The version 1 section.
         CHECK(nc::string_hint(old, "desktop-entry") == "org.kde.kmail2");
     }
+    // The apps table is filled in from the stored notifications.
+    const auto apps = repo.list_apps();
+    REQUIRE(apps.size() == 1);
+    CHECK(apps[0].app_name == "old-app");
+    CHECK(apps[0].total == 2);
+    CHECK(apps[0].open == 1);
+    CHECK(apps[0].first_seen_at == 50);
+    CHECK(apps[0].last_seen_at == 60);
+    if (old.app_icon == "mail-unread") {
+        CHECK(apps[0].app_icon == "mail-unread");
+        CHECK(apps[0].desktop_entry == "org.kde.kmail2");
+    } else {
+        CHECK(apps[0].app_icon.empty());
+        CHECK(apps[0].desktop_entry.empty());
+    }
 
     // New notifications continue after the old ids.
     CHECK(repo.record_notification(make_notification(1, 100, "new")).id == 3);
@@ -415,7 +430,7 @@ TEST_CASE("Upgrading old databases keeps their rows, and is repeatable") {
     const auto version = db.query<std::int64_t>("PRAGMA user_version",
                                                 [](nc::Statement& stmt) { return sqlite3_column_int64(stmt.get(), 0); }, {});
     REQUIRE(version.is_ok());
-    CHECK(version.get_ok() == std::vector<std::int64_t>{2});
+    CHECK(version.get_ok() == std::vector<std::int64_t>{3});
 }
 
 TEST_CASE("A filter narrows listing and counting by status and creation time") {
@@ -436,37 +451,37 @@ TEST_CASE("A filter narrows listing and counting by status and creation time") {
     const std::vector<nc::NotificationStatus> open{nc::NotificationStatus::kOpen};
 
     SECTION("no bounds: every notification with the statuses") {
-        const nc::NotificationFilter filter{open, std::nullopt, std::nullopt, std::nullopt};
+        const nc::NotificationFilter filter{open, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
         CHECK(summaries(t.repo.list_notifications(filter, 0, 10)) == std::vector<std::string>{"n4", "n2", "n1"});
         CHECK(t.repo.count_notifications(filter) == 3);
     }
 
     SECTION("the lower bound is inclusive, the upper exclusive") {
-        const nc::NotificationFilter filter{kAll, 200, 400, std::nullopt};
+        const nc::NotificationFilter filter{kAll, 200, 400, std::nullopt, std::nullopt};
         CHECK(summaries(t.repo.list_notifications(filter, 0, 10)) == std::vector<std::string>{"n3", "n2"});
         CHECK(t.repo.count_notifications(filter) == 2);
     }
 
     SECTION("one bound alone") {
-        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, 300, std::nullopt, std::nullopt}) == 2);
-        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, 300, std::nullopt}) == 2);
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, 300, std::nullopt, std::nullopt, std::nullopt}) == 2);
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, 300, std::nullopt, std::nullopt}) == 2);
     }
 
     SECTION("the count covers every page, not the one listed") {
-        const nc::NotificationFilter filter{kAll, std::nullopt, std::nullopt, std::nullopt};
+        const nc::NotificationFilter filter{kAll, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
         CHECK(t.repo.list_notifications(filter, 1, 2).size() == 2);
         CHECK(t.repo.count_notifications(filter) == 4);
     }
 
     SECTION("an empty range or status list matches nothing") {
-        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, 400, 400, std::nullopt}) == 0);
-        CHECK(t.repo.count_notifications(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt}) == 0);
-        CHECK(t.repo.list_notifications(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt}, 0, 10).empty());
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, 400, 400, std::nullopt, std::nullopt}) == 0);
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}) == 0);
+        CHECK(t.repo.list_notifications(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, 0, 10).empty());
     }
 
     SECTION("read_consistently runs its reads and commits") {
         std::uint64_t total = 0;
-        t.repo.read_consistently([&] { total = t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, std::nullopt}); });
+        t.repo.read_consistently([&] { total = t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, std::nullopt, std::nullopt}); });
         CHECK(total == 4);
         // Not left inside a transaction: a write still works.
         CHECK(t.repo.update_status(1, nc::NotificationStatus::kDismissed));
@@ -527,18 +542,18 @@ TEST_CASE("Dismissing sets unread notifications DISMISSED and reports which were
 
         // Created before 250: "open" and "expired", not "late".
         const nc::Dismissal before = t.repo.dismiss_matching(
-            nc::NotificationFilter{{nc::NotificationStatus::kOpen, nc::NotificationStatus::kExpired}, std::nullopt, 250, std::nullopt});
+            nc::NotificationFilter{{nc::NotificationStatus::kOpen, nc::NotificationStatus::kExpired}, std::nullopt, 250, std::nullopt, std::nullopt});
         CHECK(before.dismissed == 2);
         CHECK(before.were_open == first_popup);
         CHECK(status_of(late) == nc::NotificationStatus::kOpen);
 
         // Handled statuses in the filter match nothing: only "late" is left to dismiss.
-        const nc::Dismissal rest = t.repo.dismiss_matching(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, std::nullopt});
+        const nc::Dismissal rest = t.repo.dismiss_matching(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, std::nullopt, std::nullopt});
         CHECK(rest.dismissed == 1);
         CHECK(rest.were_open == std::vector<nc::ShownNotification>{{kBus, kServer, 4}});
         CHECK(status_of(closed_by_app) == nc::NotificationStatus::kClosedByApp);
 
-        CHECK(t.repo.dismiss_matching(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt}).dismissed == 0);
+        CHECK(t.repo.dismiss_matching(nc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}).dismissed == 0);
     }
 }
 
@@ -589,9 +604,106 @@ TEST_CASE("Status changes can require that the content is what the client saw") 
     }
 
     SECTION("a filter can leave out notifications replaced since") {
-        const nc::Dismissal dismissal = t.repo.dismiss_matching(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, 150});
+        const nc::Dismissal dismissal = t.repo.dismiss_matching(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, 150, std::nullopt});
         CHECK(dismissal.dismissed == 1);  // Only "other" (updated_at 110).
         CHECK(status_of(kept) == nc::NotificationStatus::kOpen);
-        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, 150}) == 1);
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{kAll, std::nullopt, std::nullopt, 150, std::nullopt}) == 1);
+    }
+}
+
+TEST_CASE("Every notification records its app, with its latest icon and counts") {
+    TestDb t;
+    const auto from = [](std::uint64_t serial, std::int64_t created_at, const std::string& app, const std::string& icon,
+                         const std::string& hints) {
+        auto n = make_notification(serial, created_at, "s" + std::to_string(serial));
+        n.app_name = app;
+        n.app_icon = icon;
+        n.hints = hints;
+        return n;
+    };
+    t.repo.record_notification(from(1, 100, "Mail", "mail-unread", R"({"desktop-entry":"org.kde.kmail2"})"));
+    t.repo.record_notification(from(2, 200, "Mail", "", "{}"));  // No icon: the stored one stays.
+    t.repo.record_notification(from(3, 150, "discord", "discord", "{}"));
+    t.repo.record_notification(from(4, 160, "Alpha", "", "{}"));
+    REQUIRE(t.repo.record_close(kBus, kServer, 3, NotificationStatus::kExpired));
+
+    auto apps = t.repo.list_apps();
+    REQUIRE(apps.size() == 3);
+    // Alphabetical, ignoring case.
+    CHECK(apps[0].app_name == "Alpha");
+    CHECK(apps[1].app_name == "discord");
+    CHECK(apps[2].app_name == "Mail");
+    const nc::AppSummary& mail = apps[2];
+    CHECK(mail.app_icon == "mail-unread");
+    CHECK(mail.desktop_entry == "org.kde.kmail2");
+    CHECK(mail.first_seen_at == 100);
+    CHECK(mail.last_seen_at == 200);
+    CHECK(mail.total == 2);
+    CHECK(mail.open == 2);
+    CHECK(mail.expired == 0);
+    CHECK(apps[1].expired == 1);
+    CHECK(apps[1].open == 0);
+    CHECK(apps[0].app_icon.empty());
+
+    SECTION("a new icon or desktop entry replaces the stored one; an older notification doesn't move last_seen back") {
+        t.repo.record_notification(from(5, 50, "Mail", "mail-new", R"({"desktop-entry":"org.kde.kmail3"})"));
+        apps = t.repo.list_apps();
+        CHECK(apps[2].app_icon == "mail-new");
+        CHECK(apps[2].desktop_entry == "org.kde.kmail3");
+        CHECK(apps[2].last_seen_at == 200);
+        CHECK(apps[2].first_seen_at == 100);
+        CHECK(apps[2].total == 3);
+    }
+
+    SECTION("a replacement updates the app too") {
+        auto replacement = from(1, 300, "Mail", "mail-replaced", "{}");
+        REQUIRE(t.repo.record_notification(replacement).replaced);
+        apps = t.repo.list_apps();
+        CHECK(apps[2].app_icon == "mail-replaced");
+        CHECK(apps[2].last_seen_at == 300);
+        CHECK(apps[2].total == 2);
+    }
+
+    SECTION("an app whose history was cleared stays listed, with no notifications") {
+        REQUIRE(t.repo.update_status(4, NotificationStatus::kDismissed));
+        CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed}, std::string("Alpha")) == 1);
+        apps = t.repo.list_apps();
+        REQUIRE(apps.size() == 3);
+        CHECK(apps[0].app_name == "Alpha");
+        CHECK(apps[0].total == 0);
+    }
+}
+
+TEST_CASE("A filter can name an app") {
+    TestDb t;
+    for (std::uint64_t serial = 1; serial <= 5; ++serial) {
+        auto n = make_notification(serial, 100 + static_cast<std::int64_t>(serial), "s" + std::to_string(serial));
+        n.app_name = serial % 2 == 0 ? "even" : "odd";  // odd: 1, 3, 5; even: 2, 4.
+        t.repo.record_notification(n);
+    }
+    const auto only = [](const std::string& app) {
+        return nc::NotificationFilter{kAll, std::nullopt, std::nullopt, std::nullopt, app};
+    };
+
+    SECTION("listing and counting") {
+        const auto odd = t.repo.list_notifications(only("odd"), 0, 10);
+        REQUIRE(odd.size() == 3);
+        CHECK(odd[0].summary == "s5");  // Newest first.
+        CHECK(odd[2].summary == "s1");
+        CHECK(t.repo.count_notifications(only("even")) == 2);
+        CHECK(t.repo.count_notifications(only("none")) == 0);
+        CHECK(t.repo.count_notifications(only("ODD")) == 0);  // Exact match.
+        CHECK(t.repo.list_notifications(only("odd"), 1, 1).at(0).summary == "s3");
+    }
+
+    SECTION("dismissing and deleting only that app's") {
+        const nc::Dismissal dismissal = t.repo.dismiss_matching(only("even"));
+        CHECK(dismissal.dismissed == 2);
+        CHECK(t.repo.count_notifications(nc::NotificationFilter{{NotificationStatus::kOpen}, std::nullopt, std::nullopt,
+                                                                std::nullopt, std::nullopt}) == 3);
+        REQUIRE(t.repo.update_status(1, NotificationStatus::kDismissed));  // An odd one.
+        CHECK(t.repo.delete_by_status({NotificationStatus::kDismissed}, std::string("even")) == 2);
+        CHECK(t.repo.count_notifications(only("even")) == 0);
+        CHECK(t.repo.count_notifications(only("odd")) == 3);  // Its dismissed one stays.
     }
 }

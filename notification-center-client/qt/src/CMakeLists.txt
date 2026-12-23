@@ -21,6 +21,7 @@ qt_add_qml_module(notification_center
         backend/icon_source.hpp backend/icon_source.cpp
         backend/click_target.hpp backend/click_target.cpp
         backend/markup.hpp backend/markup.cpp
+        backend/apps_model.hpp backend/apps_model.cpp
     QML_FILES
         qml/Main.qml
         qml/OverviewPage.qml
@@ -28,12 +29,14 @@ qt_add_qml_module(notification_center
         qml/CategoryPage.qml
         qml/PageHeader.qml
         qml/AboutAppPage.qml
+        qml/AppsPage.qml
+        qml/AppPage.qml
         qml/NotificationEntry.qml
         qml/NotificationDelegate.qml
         qml/SettingsPage.qml)
 
 # Put the .qml files at the module's root, so "Main" is "Main.qml" rather than "qml/Main.qml".
-foreach(qml_file Main OverviewPage OverviewSection CategoryPage PageHeader AboutAppPage NotificationEntry NotificationDelegate SettingsPage)
+foreach(qml_file Main OverviewPage OverviewSection CategoryPage PageHeader AboutAppPage AppsPage AppPage NotificationEntry NotificationDelegate SettingsPage)
     set_source_files_properties(qml/${qml_file}.qml PROPERTIES QT_RESOURCE_ALIAS ${qml_file}.qml)
 endforeach()
 

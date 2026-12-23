@@ -15,6 +15,7 @@ Kirigami.ScrollablePage {
 
     signal moreRequested(string category, string day)
     signal clearHistoryRequested()
+    signal appRequested(string appName)
 
     // The overview's lists, in the order NotificationBackend.overview has them.
     readonly property list<NotificationSection> sections: NotificationBackend.overview
@@ -74,6 +75,7 @@ Kirigami.ScrollablePage {
             section: page.sections[0]
             showDayTitle: false
             onMoreRequested: page.moreRequested("live", "")
+            onAppRequested: appName => page.appRequested(appName)
         }
 
         Kirigami.Heading {
@@ -90,6 +92,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 section: page.sections[modelData]
                 onMoreRequested: page.moreRequested("expired", section.day)
+                onAppRequested: appName => page.appRequested(appName)
             }
         }
 
@@ -107,6 +110,7 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 section: page.sections[modelData]
                 onMoreRequested: page.moreRequested("dismissed", section.day)
+                onAppRequested: appName => page.appRequested(appName)
             }
         }
 

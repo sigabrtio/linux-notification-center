@@ -128,6 +128,23 @@ namespace {
         return cgrapht::Result<std::uint64_t, ncc::Error>::success((*body)[key].get<std::uint64_t>());
     }
 
+    // Percent-encodes everything but RFC 3986's unreserved characters, for a path segment or a
+    // query value ("Telegram Desktop" -> "Telegram%20Desktop", "a/b" -> "a%2Fb").
+    std::string url_encode(const std::string& text) {
+        static constexpr char kHex[] = "0123456789ABCDEF";
+        std::string encoded;
+        for (const unsigned char c : text) {
+            if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+                encoded += static_cast<char>(c);
+            } else {
+                encoded += '%';
+                encoded += kHex[c >> 4];
+                encoded += kHex[c & 0x0F];
+            }
+        }
+        return encoded;
+    }
+
     // "open,expired" for ?status=.
     std::string query_value(const std::vector<ncc::NotificationStatus>& statuses) {
         std::string value;
@@ -153,6 +170,9 @@ namespace {
         }
         if (filter.updated_at_lt) {
             query += "&updated_at_lt=" + std::to_string(*filter.updated_at_lt);
+        }
+        if (filter.app_name) {
+            query += "&app_name=" + url_encode(*filter.app_name);
         }
         return query;
     }
@@ -191,8 +211,50 @@ cgrapht::Result<ncc::ServerInfo, ncc::Error> ncc::NotificationCenterClient::ping
 
 cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_notifications(
     const ncc::NotificationFilter& filter, std::uint64_t offset, std::uint64_t limit) const {
-    const std::string path = "/v1/notifications?offset=" + std::to_string(offset) + "&limit=" + std::to_string(limit) +
-                             filter_query(filter);
+    return list_page("/v1/notifications?offset=" + std::to_string(offset) + "&limit=" + std::to_string(limit) +
+                     filter_query(filter));
+}
+
+cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_app_notifications(
+    const std::string& app_name, const ncc::NotificationFilter& filter, std::uint64_t offset, std::uint64_t limit) const {
+    ncc::NotificationFilter without_app = filter;
+    without_app.app_name.reset();  // The path names the app.
+    return list_page("/v1/notifications/" + url_encode(app_name) + "?offset=" + std::to_string(offset) +
+                     "&limit=" + std::to_string(limit) + filter_query(without_app));
+}
+
+cgrapht::Result<std::vector<ncc::App>, ncc::Error> ncc::NotificationCenterClient::list_apps() const {
+    auto client = connect_to(socket_path, connect_timeout, read_timeout);
+    const auto response = client.Get("/v1/apps");
+    if (auto failure = unexpected_response(response, socket_path, 200)) {
+        return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::error(std::move(*failure));
+    }
+    ncc::Error failure{};
+    const auto body = parse_body(response, failure);
+    if (!body) {
+        return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::error(std::move(failure));
+    }
+    if (!body->is_array()) {
+        return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::error(
+            error(ncc::ErrorKind::kProtocol, response->status, "expected a JSON array of apps"));
+    }
+    std::vector<ncc::App> apps;
+    try {
+        for (const auto& object : *body) {
+            apps.push_back(ncc::App{object.at("app_name").get<std::string>(), object.value("app_icon", std::string()),
+                                    object.value("desktop_entry", std::string()),
+                                    object.value("first_seen_at", std::int64_t{0}),
+                                    object.value("last_seen_at", std::int64_t{0}), object.at("total").get<std::uint64_t>(),
+                                    object.at("open").get<std::uint64_t>(), object.at("expired").get<std::uint64_t>()});
+        }
+    } catch (const nlohmann::json::exception& e) {
+        return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::error(
+            error(ncc::ErrorKind::kProtocol, response->status, std::string("malformed app: ") + e.what()));
+    }
+    return cgrapht::Result<std::vector<ncc::App>, ncc::Error>::success(std::move(apps));
+}
+
+cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_page(const std::string& path) const {
     auto client = connect_to(socket_path, connect_timeout, read_timeout);
     const auto response = client.Get(path);
     if (auto failure = unexpected_response(response, socket_path, 200)) {
@@ -272,9 +334,10 @@ cgrapht::Result<std::uint64_t, ncc::Error> ncc::NotificationCenterClient::batch_
 }
 
 cgrapht::Result<std::uint64_t, ncc::Error> ncc::NotificationCenterClient::delete_by_status(
-    const std::vector<ncc::NotificationStatus>& statuses) const {
+    const std::vector<ncc::NotificationStatus>& statuses, const std::optional<std::string>& app_name) const {
     auto client = connect_to(socket_path, connect_timeout, read_timeout);
-    const auto response = client.Delete("/v1/notifications?status=" + query_value(statuses));
+    const std::string app = app_name ? "&app_name=" + url_encode(*app_name) : "";
+    const auto response = client.Delete("/v1/notifications?status=" + query_value(statuses) + app);
     if (auto failure = unexpected_response(response, socket_path, 200)) {
         return cgrapht::Result<std::uint64_t, ncc::Error>::error(std::move(*failure));
     }

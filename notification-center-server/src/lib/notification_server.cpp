@@ -157,6 +157,36 @@ namespace {
         return true;
     }
 
+    // Reads the filter parameters several routes share: ?status=..&created_at_gte=..&created_at_lt=..
+    // &updated_at_lt=..&app_name=.. (statuses as read_statuses_param reads them). Returns false
+    // (after sending 400) if one is malformed.
+    bool read_filter_params(const httplib::Request& req, httplib::Response& res, nc::NotificationFilter& filter) {
+        if (!read_statuses_param(req, res, filter.statuses) ||
+            !read_optional_i64_param(req, res, "created_at_gte", filter.created_at_gte) ||
+            !read_optional_i64_param(req, res, "created_at_lt", filter.created_at_lt) ||
+            !read_optional_i64_param(req, res, "updated_at_lt", filter.updated_at_lt)) {
+            return false;
+        }
+        filter.app_name.reset();
+        if (req.has_param("app_name")) {
+            filter.app_name = req.get_param_value("app_name");
+        }
+        return true;
+    }
+
+    nlohmann::json to_json(const nc::AppSummary& app) {
+        return {
+            {"app_name", app.app_name},
+            {"app_icon", app.app_icon},
+            {"desktop_entry", app.desktop_entry},
+            {"first_seen_at", app.first_seen_at},
+            {"last_seen_at", app.last_seen_at},
+            {"total", app.total},
+            {"open", app.open},
+            {"expired", app.expired},
+        };
+    }
+
     // Makes socket_path free to bind: removes a socket file left behind by a process that is gone,
     // but refuses to touch a socket another instance is still serving, or a file that is not a socket.
     void claim_socket_path(const std::string& socket_path) {
@@ -228,13 +258,16 @@ void nc::NotificationCenterServer::start() {
         send_json(res, 200, {{"status", "ok"}, {"version", nc::version()}});
     });
 
-    server->Get("/v1/notifications", [this](const httplib::Request& req, httplib::Response& res) {
+    // A page of notifications, newest first: GET /v1/notifications, and GET /v1/notifications/{app}
+    // with app_name from the path (which wins over ?app_name=).
+    const auto list = [this](const httplib::Request& req, httplib::Response& res,
+                             const std::optional<std::string>& app_name) {
         nc::NotificationFilter filter;
-        if (!read_statuses_param(req, res, filter.statuses) ||
-            !read_optional_i64_param(req, res, "created_at_gte", filter.created_at_gte) ||
-            !read_optional_i64_param(req, res, "created_at_lt", filter.created_at_lt) ||
-            !read_optional_i64_param(req, res, "updated_at_lt", filter.updated_at_lt)) {
+        if (!read_filter_params(req, res, filter)) {
             return;
+        }
+        if (app_name) {
+            filter.app_name = app_name;
         }
         std::uint64_t offset = 0;
         std::uint64_t limit = 50;
@@ -258,6 +291,23 @@ void nc::NotificationCenterServer::start() {
         // The body stays a plain array (older clients read it as is); the total, for paging, is
         // a header.
         res.set_header("X-Total-Count", std::to_string(total));
+        send_json(res, 200, body);
+    };
+    server->Get("/v1/notifications", [list](const httplib::Request& req, httplib::Response& res) {
+        list(req, res, std::nullopt);
+    });
+    // httplib matches the decoded path, so the app name arrives decoded ("Telegram%20Desktop" is
+    // "Telegram Desktop"); (.+) also takes names with a slash in them.
+    server->Get(R"(/v1/notifications/(.+))", [list](const httplib::Request& req, httplib::Response& res) {
+        list(req, res, req.matches[1].str());
+    });
+
+    // The apps that have sent notifications, alphabetical, with counts for each.
+    server->Get("/v1/apps", [this](const httplib::Request&, httplib::Response& res) {
+        nlohmann::json body = nlohmann::json::array();
+        for (const nc::AppSummary& app : repository.list_apps()) {
+            body.push_back(to_json(app));
+        }
         send_json(res, 200, body);
     });
 
@@ -291,15 +341,12 @@ void nc::NotificationCenterServer::start() {
     });
 
     // Dismisses every unread notification matching ?status=open,expired&created_at_gte=..&created_at_lt=..
-    // &updated_at_lt=.. (no status: both). Clients send created_at_lt just past the newest
+    // &updated_at_lt=..&app_name=.. (no status: both). Clients send created_at_lt just past the newest
     // notification they show, and updated_at_lt as of their last refresh, so one that arrived or
     // was replaced since is never dismissed unseen.
     server->Post("/v1/notifications/dismiss", [this](const httplib::Request& req, httplib::Response& res) {
         nc::NotificationFilter filter;
-        if (!read_statuses_param(req, res, filter.statuses) ||
-            !read_optional_i64_param(req, res, "created_at_gte", filter.created_at_gte) ||
-            !read_optional_i64_param(req, res, "created_at_lt", filter.created_at_lt) ||
-            !read_optional_i64_param(req, res, "updated_at_lt", filter.updated_at_lt)) {
+        if (!read_filter_params(req, res, filter)) {
             return;
         }
         if (req.get_param_value_count("status") == 0) {
@@ -383,7 +430,11 @@ void nc::NotificationCenterServer::start() {
                 return;
             }
         }
-        const std::uint64_t deleted = repository.delete_by_status(statuses);
+        std::optional<std::string> app_name;
+        if (req.has_param("app_name")) {
+            app_name = req.get_param_value("app_name");  // Only this app's history.
+        }
+        const std::uint64_t deleted = repository.delete_by_status(statuses, app_name);
         LOG(INFO) << "API: deleted " << deleted << " notifications";
         send_json(res, 200, {{"deleted", deleted}});
     });

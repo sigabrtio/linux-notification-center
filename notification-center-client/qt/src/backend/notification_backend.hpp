@@ -10,6 +10,7 @@
 #include <QtQml/QQmlListProperty>
 #include <QtQml/qqmlregistration.h>
 
+#include "apps_model.hpp"
 #include "notification_section.hpp"
 
 class KJob;
@@ -20,16 +21,19 @@ namespace ncc::app {
 
     // The UI's connection to notification-centerd, as the QML singleton "NotificationBackend".
     //
-    // Two views of the notifications:
+    // Four views of the notifications:
     //   - the overview: for live notifications and each day of expired and dismissed ones, the
     //     newest overviewRows, and how many there are in all;
-    //   - the browser: one category (optionally one day of it), pageSize at a time.
+    //   - the browser: one category (optionally one day of it), pageSize at a time;
+    //   - the apps: every app with notifications, with its unread count (GET /v1/apps);
+    //   - one app: every notification of one app, any status, pageSize at a time, in the
+    //     browser (its filter has the app's name).
     //
-    // Only one of them is open at a time (showOverview, openCategory), and only that one is
-    // fetched: every RefreshInterval seconds (the daemon cannot push changes yet), and at once
-    // when it opens. The other keeps what it last showed. With the browser open, each refresh
-    // also counts the three categories (with the newest live and expired notification, for
-    // Mark All as Read), so the totals stay current.
+    // Only one of them is open at a time (showOverview, openCategory, showApps, openApp), and
+    // only that one is fetched: every RefreshInterval seconds (the daemon cannot push changes
+    // yet), and at once when it opens. The others keep what they last showed. Outside the
+    // overview, each refresh also counts the three categories (with the newest live and expired
+    // notification, for Mark All as Read), so the totals stay current.
     //
     // Calls into the client library block, so they run on Qt's thread pool and their results
     // come back to the UI thread as model and property changes; the UI never waits on the socket.
@@ -51,6 +55,7 @@ namespace ncc::app {
         Q_PROPERTY(int browserPage READ browser_page NOTIFY browserPageChanged)  // From 0.
         Q_PROPERTY(int browserPageCount READ browser_page_count NOTIFY browserPageChanged)
         Q_PROPERTY(int pageSize READ page_size CONSTANT)
+        Q_PROPERTY(ncc::app::AppsModel* apps READ apps CONSTANT)
         // Totals per category, and unread (live plus expired, for the tray icon), as of the last
         // refresh.
         Q_PROPERTY(int liveCount READ live_count NOTIFY countsChanged)
@@ -59,11 +64,19 @@ namespace ncc::app {
         Q_PROPERTY(int unreadCount READ unread_count NOTIFY countsChanged)
 
     private:
+        enum class View {
+            kOverview,
+            kCategory,  // The browser, showing a category.
+            kApps,
+            kApp,       // The browser, showing one app.
+        };
+
         QTimer poll_timer;
         QList<NotificationSection*> overview_sections;  // Children of this object.
         NotificationSection browser_section;
+        AppsModel apps_model;
         int page;
-        bool overview_open;  // Else the browser is.
+        View view;
 
         // Creation times of the newest live and expired notifications as of the last refresh (-1:
         // none). Mark All as Read dismisses nothing newer, so a notification that arrived since
@@ -126,6 +139,7 @@ namespace ncc::app {
         int browser_page() const;
         int browser_page_count() const;
         int page_size() const;
+        AppsModel* apps();
         int live_count() const;
         int expired_count() const;
         int dismissed_count() const;
@@ -141,10 +155,17 @@ namespace ncc::app {
         // of it ("today", "yesterday", "older"; empty for all), from its first page.
         Q_INVOKABLE void openCategory(const QString& category, const QString& day);
 
+        // Shows the apps that have notifications.
+        Q_INVOKABLE void showApps();
+
+        // Shows every notification of one app in the browser, from its first page.
+        Q_INVOKABLE void openApp(const QString& app_name);
+
         // Shows the browser's page `index` (from 0).
         Q_INVOKABLE void showPage(int index);
 
-        // Marks a notification dismissed. It disappears at once; if the daemon refuses,
+        // Marks a notification dismissed. It disappears at once (with an app open, it stays
+        // listed as dismissed); if the daemon refuses,
         // actionFailed is emitted and the next refresh brings it back. The daemon is told the
         // updated_at shown, so if the app replaced the notification since, it is not dismissed
         // (the refresh shows the new content).
@@ -157,6 +178,13 @@ namespace ncc::app {
 
         // Deletes all dismissed notifications on the daemon. Cannot be undone; the UI asks first.
         Q_INVOKABLE void clearHistory();
+
+        // With an app open: dismisses all its unread notifications as of the last refresh,
+        // including ones on other pages; they stay listed, as dismissed.
+        Q_INVOKABLE void markAppRead();
+
+        // With an app open: deletes its dismissed notifications. Cannot be undone; the UI asks first.
+        Q_INVOKABLE void clearAppHistory();
 
         // Opens what a listed notification is about (click_target()): its file or web page, or
         // else the app that sent it (started, or raised if the app does that when started

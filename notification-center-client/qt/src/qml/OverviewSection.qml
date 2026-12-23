@@ -18,6 +18,8 @@ ColumnLayout {
 
     // The user wants all of this list: its category, filtered to its day.
     signal moreRequested()
+    // The user clicked an app's icon: show all of its notifications.
+    signal appRequested(string appName)
 
     function dayTitle(key: string): string {
         switch (key) {
@@ -50,6 +52,7 @@ ColumnLayout {
             onDismissRequested: NotificationBackend.dismiss(notificationId)
             onOpenRequested: NotificationBackend.open(notificationId)
             onLinkActivated: link => NotificationBackend.openLink(link)
+            onAppRequested: block.appRequested(appName)
         }
     }
 

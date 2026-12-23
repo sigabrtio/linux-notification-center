@@ -143,7 +143,7 @@ TEST_CASE("list_notifications sends the query and parses every field") {
     api.start();
 
     const ncc::NotificationFilter filter{{ncc::NotificationStatus::kDismissed, ncc::NotificationStatus::kClosedByApp},
-                                         1797600000, 1797700000, 1797800000};
+                                         1797600000, 1797700000, 1797800000, "Mail App"};
     const auto result = client_for(api.socket_path()).list_notifications(filter, 20, 10);
     REQUIRE(result.is_ok());
     CHECK(result.get_ok().total == 57);
@@ -171,6 +171,7 @@ TEST_CASE("list_notifications sends the query and parses every field") {
     CHECK(seen[0].params.find("created_at_gte")->second == "1797600000");
     CHECK(seen[0].params.find("created_at_lt")->second == "1797700000");
     CHECK(seen[0].params.find("updated_at_lt")->second == "1797800000");
+    CHECK(seen[0].params.find("app_name")->second == "Mail App");  // Encoded on the wire, decoded here.
     CHECK(seen[0].params.find("offset")->second == "20");
     CHECK(seen[0].params.find("limit")->second == "10");
 }
@@ -186,7 +187,7 @@ TEST_CASE("A listing without a valid total is a protocol error") {
     });
     api.start();
     const auto client = client_for(api.socket_path());
-    const ncc::NotificationFilter all{{}, std::nullopt, std::nullopt, std::nullopt};
+    const ncc::NotificationFilter all{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
 
     for (const std::string value : {"", "-1", "12abc"}) {
         INFO(value);
@@ -204,7 +205,7 @@ TEST_CASE("An empty list is fine") {
     });
     api.start();
 
-    const auto result = client_for(api.socket_path()).list_notifications(ncc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt}, 0, 50);
+    const auto result = client_for(api.socket_path()).list_notifications(ncc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, 0, 50);
     REQUIRE(result.is_ok());
     CHECK(result.get_ok() == ncc::NotificationPage{{}, 0});
     // No statuses or bounds: no filter, so the server returns all of them.
@@ -262,7 +263,7 @@ TEST_CASE("dismiss_matching posts the filter and returns how many were dismissed
     const auto client = client_for(api.socket_path());
 
     const auto result = client.dismiss_matching(
-        ncc::NotificationFilter{{ncc::NotificationStatus::kOpen, ncc::NotificationStatus::kExpired}, 100, 200, 300});
+        ncc::NotificationFilter{{ncc::NotificationStatus::kOpen, ncc::NotificationStatus::kExpired}, 100, 200, 300, "a/b c"});
     REQUIRE(result.is_ok());
     CHECK(result.get_ok() == 7);
     const auto seen = api.seen();
@@ -272,9 +273,10 @@ TEST_CASE("dismiss_matching posts the filter and returns how many were dismissed
     CHECK(seen[0].params.find("created_at_gte")->second == "100");
     CHECK(seen[0].params.find("created_at_lt")->second == "200");
     CHECK(seen[0].params.find("updated_at_lt")->second == "300");
+    CHECK(seen[0].params.find("app_name")->second == "a/b c");
 
     // No statuses and no bounds: no parameters (the server's default is all unread).
-    REQUIRE(client.dismiss_matching(ncc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt}).is_ok());
+    REQUIRE(client.dismiss_matching(ncc::NotificationFilter{{}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}).is_ok());
     CHECK(api.seen().at(1).params.empty());
 }
 
@@ -287,18 +289,77 @@ TEST_CASE("delete_by_status sends the statuses and returns the count") {
     api.start();
     const auto client = client_for(api.socket_path());
 
-    const auto result = client.delete_by_status({ncc::NotificationStatus::kDismissed, ncc::NotificationStatus::kClosedUndefined});
+    const auto result = client.delete_by_status({ncc::NotificationStatus::kDismissed, ncc::NotificationStatus::kClosedUndefined}, std::nullopt);
     REQUIRE(result.is_ok());
     CHECK(result.get_ok() == 5);
     const auto seen = api.seen();
     REQUIRE(seen.size() == 1);
     CHECK(seen[0].method == "DELETE");
     CHECK(seen[0].params.find("status")->second == "dismissed,closed_undefined");
+    CHECK(seen[0].params.count("app_name") == 0);
+    REQUIRE(client.delete_by_status({ncc::NotificationStatus::kDismissed}, std::string("Telegram Desktop")).is_ok());
+    CHECK(api.seen().at(1).params.find("app_name")->second == "Telegram Desktop");
 
     reply = R"({"deleted": -1})";  // Not a count.
-    const auto bad = client.delete_by_status({ncc::NotificationStatus::kDismissed});
+    const auto bad = client.delete_by_status({ncc::NotificationStatus::kDismissed}, std::nullopt);
     REQUIRE_FALSE(bad.is_ok());
     CHECK(bad.get_error().kind == ncc::ErrorKind::kProtocol);
+}
+
+TEST_CASE("list_app_notifications puts the app's name in the path, encoded") {
+    FakeApi api;
+    std::string raw_target;  // As sent, before the server decodes it.
+    api.server().set_pre_routing_handler([&raw_target](const httplib::Request& req, httplib::Response&) {
+        raw_target = req.target;
+        return httplib::Server::HandlerResponse::Unhandled;
+    });
+    api.server().Get(R"(/v1/notifications/(.+))", [](const httplib::Request&, httplib::Response& res) {
+        reply_page(res, kTwoNotifications, "61");
+    });
+    api.start();
+
+    const ncc::NotificationFilter filter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt,
+                                         "ignored: the path names the app"};
+    const auto result = client_for(api.socket_path()).list_app_notifications("Telegram Desktop/β", filter, 50, 50);
+    REQUIRE(result.is_ok());
+    CHECK(result.get_ok().total == 61);
+    CHECK(result.get_ok().notifications.size() == 2);
+
+    const auto seen = api.seen();
+    REQUIRE(seen.size() == 1);
+    CHECK(seen[0].path == "/v1/notifications/Telegram Desktop/β");  // Decoded by the server.
+    CHECK_THAT(raw_target, ContainsSubstring("/v1/notifications/Telegram%20Desktop%2F%CE%B2?"));
+    CHECK(seen[0].params.find("status")->second == "open");
+    CHECK(seen[0].params.find("offset")->second == "50");
+    CHECK(seen[0].params.count("app_name") == 0);
+}
+
+TEST_CASE("list_apps reads every app with its icon and counts") {
+    FakeApi api;
+    std::string reply = R"([
+        {"app_name": "Mail", "app_icon": "mail-unread", "desktop_entry": "org.kde.kmail2", "first_seen_at": 10,
+         "last_seen_at": 20, "total": 5, "open": 2, "expired": 1},
+        {"app_name": "bare", "total": 0, "open": 0, "expired": 0}
+    ])";
+    api.server().Get("/v1/apps", [&reply](const httplib::Request&, httplib::Response& res) {
+        reply_json(res, 200, reply);
+    });
+    api.start();
+    const auto client = client_for(api.socket_path());
+
+    const auto result = client.list_apps();
+    REQUIRE(result.is_ok());
+    REQUIRE(result.get_ok().size() == 2);
+    CHECK(result.get_ok()[0] == ncc::App{"Mail", "mail-unread", "org.kde.kmail2", 10, 20, 5, 2, 1});
+    CHECK(result.get_ok()[1] == ncc::App{"bare", "", "", 0, 0, 0, 0, 0});  // Optional fields default.
+
+    for (const std::string bad : {R"({"app_name": "x"})", R"([{"app_name": "x"}])", R"([{"total": 1, "open": 0, "expired": 0}])"}) {
+        INFO(bad);
+        reply = bad;
+        const auto malformed = client.list_apps();
+        REQUIRE_FALSE(malformed.is_ok());
+        CHECK(malformed.get_error().kind == ncc::ErrorKind::kProtocol);
+    }
 }
 
 TEST_CASE("Server errors carry the HTTP status and the server's message") {
@@ -313,7 +374,7 @@ TEST_CASE("Server errors carry the HTTP status and the server's message") {
     api.start();
     const auto client = client_for(api.socket_path());
 
-    const auto list = client.list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt}, 0, 5000);
+    const auto list = client.list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, 0, 5000);
     REQUIRE_FALSE(list.is_ok());
     CHECK(list.get_error() == ncc::Error{ncc::ErrorKind::kServer, 400, "'limit' must be at most 1000"});
 
@@ -341,7 +402,7 @@ TEST_CASE("Responses that break the API contract are protocol errors") {
 
     const auto list_error = [&](const std::string& reply) {
         body = reply;
-        const auto result = client.list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt}, 0, 50);
+        const auto result = client.list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, 0, 50);
         REQUIRE_FALSE(result.is_ok());
         CHECK(result.get_error().kind == ncc::ErrorKind::kProtocol);
         return result.get_error().message;
@@ -386,7 +447,7 @@ TEST_CASE("A missing server is a connection error that says what to check") {
         REQUIRE(::bind(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0);
         ::close(fd);
 
-        const auto result = client_for(path).list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt}, 0, 1);
+        const auto result = client_for(path).list_notifications(ncc::NotificationFilter{{ncc::NotificationStatus::kOpen}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}, 0, 1);
         REQUIRE_FALSE(result.is_ok());
         CHECK(result.get_error().kind == ncc::ErrorKind::kConnection);
         CHECK_THAT(result.get_error().message, ContainsSubstring("cannot talk to the server"));

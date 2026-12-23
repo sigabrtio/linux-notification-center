@@ -58,8 +58,23 @@ namespace ncc {
         std::optional<std::int64_t> created_at_gte;  // If set: created at or after this (Unix seconds).
         std::optional<std::int64_t> created_at_lt;   // If set: created before this.
         std::optional<std::int64_t> updated_at_lt;   // If set: content last set (created or replaced) before this.
+        std::optional<std::string> app_name;         // If set: only this app's (exact match).
 
         bool operator==(const NotificationFilter&) const = default;
+    };
+
+    // An app that has sent notifications (GET /v1/apps), with counts of its notifications.
+    struct App {
+        std::string app_name;
+        std::string app_icon;          // As the app last sent it (icon name, path or file:// URI); may be empty.
+        std::string desktop_entry;     // Its .desktop file name without ".desktop"; may be empty.
+        std::int64_t first_seen_at = 0;  // Unix seconds of its first notification.
+        std::int64_t last_seen_at = 0;   // Of its latest one.
+        std::uint64_t total = 0;       // Its notifications stored now (0 once its history is cleared).
+        std::uint64_t open = 0;        // Of those, OPEN.
+        std::uint64_t expired = 0;     // Of those, EXPIRED.
+
+        bool operator==(const App&) const = default;
     };
 
     // One page of a listing.

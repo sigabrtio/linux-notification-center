@@ -26,11 +26,17 @@ ColumnLayout {
     required property bool endsApp
     required property int appCount
     required property string opens
+    required property string status  // "open", "expired", "dismissed", "closed_by_app", ...
 
     // False for notifications that are already dismissed: no dismiss button.
     property bool dismissable: true
     // True in lists grouped by app; otherwise every notification is a group of its own.
     property bool groupedByApp: false
+    // False in a list of one app's notifications: the page names the app, so no app column.
+    property bool showAppColumn: true
+    // In a list of every status (one app's page): live ones in bold, like unread mail, and
+    // expired ones with a badge. Elsewhere a list holds one category: every title is bold.
+    property bool showStatus: false
 
     readonly property bool startsGroup: groupedByApp ? startsApp : true
     readonly property bool endsGroup: groupedByApp ? endsApp : true
@@ -39,6 +45,8 @@ ColumnLayout {
     signal dismissRequested()
     signal openRequested()
     signal linkActivated(string link)
+    // The user clicked the app's icon or name: show all of its notifications.
+    signal appRequested()
 
     // Space left and right of the box, for lists that fill the page's width (a ListView positions
     // its rows itself, so the margin is inside the row).
@@ -60,7 +68,7 @@ ColumnLayout {
         // the column, which the first row draws over all of them.
         implicitHeight: Math.max(notification.implicitHeight + notification.anchors.topMargin
                                      + notification.anchors.bottomMargin,
-                                 appColumn.implicitHeight / Math.max(1, entry.groupSize))
+                                 (entry.showAppColumn ? appColumn.implicitHeight : 0) / Math.max(1, entry.groupSize))
 
         // The box's frame: one rounded rectangle, stretched past this slice's top unless the
         // group starts here and past its bottom unless it ends here, then clipped. So only the
@@ -96,9 +104,29 @@ ColumnLayout {
 
             anchors.top: parent.top
             anchors.left: parent.left
-            width: Kirigami.Units.gridUnit * 6
+            // Hidden, it keeps a margin's width: the notification starts at its right edge.
+            width: entry.showAppColumn ? Kirigami.Units.gridUnit * 6 : Kirigami.Units.largeSpacing
+            visible: entry.showAppColumn
             opacity: entry.startsGroup ? 1 : 0
             spacing: Kirigami.Units.smallSpacing
+
+            // Clicking the icon or name opens the app's page. Only on the row that shows the
+            // column (the others' copies are invisible and must not take clicks).
+            HoverHandler {
+                id: appHover
+                enabled: entry.showAppColumn && entry.startsGroup
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                enabled: entry.showAppColumn && entry.startsGroup
+                onTapped: entry.appRequested()
+            }
+            Controls.ToolTip.text: i18nc("@info:tooltip %1 is an app name", "Show all notifications from %1",
+                                         appName.text)
+            Controls.ToolTip.visible: appHover.hovered
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+            Accessible.role: Accessible.Button
+            Accessible.name: Controls.ToolTip.text
 
             Kirigami.Icon {
                 Layout.alignment: Qt.AlignHCenter
@@ -111,6 +139,7 @@ ColumnLayout {
                 fallback: "preferences-desktop-notification-bell"
             }
             Controls.Label {
+                id: appName
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.smallSpacing
                 Layout.rightMargin: Kirigami.Units.smallSpacing
@@ -121,6 +150,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                font.underline: appHover.hovered
             }
         }
 
@@ -140,6 +170,8 @@ ColumnLayout {
             createdAt: entry.createdAt
             dismissable: entry.dismissable
             opens: entry.opens
+            emphasized: !entry.showStatus || entry.status === "open"
+            expired: entry.showStatus && entry.status === "expired"
             onDismissRequested: entry.dismissRequested()
             onOpenRequested: entry.openRequested()
             onLinkActivated: link => entry.linkActivated(link)

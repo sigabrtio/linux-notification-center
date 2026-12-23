@@ -15,8 +15,8 @@ See [the client README](../README.md#development-setup-kubuntu--ubuntu) for the 
 | `src/tray_icon.*` | The system tray icon: shows/hides the window, unread count in the tooltip |
 | `src/app_info.hpp.in` | The app id, filled in by CMake from `NCC_APP_ID` |
 | `app.desktop.in` | Launcher entry, generated as `<app id>.desktop` |
-| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists and the paged category), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens), `markup` (body markup made safe to show) |
-| `src/qml/` | The UI: `Main.qml` (window and sidebar), `OverviewPage.qml` (All Notifications), `OverviewSection.qml` (one of its lists, with Show all), `CategoryPage.qml` (one category, paged), `PageHeader.qml` (a page's title and buttons, drawn as part of the page rather than a toolbar, with the app menu last), `AboutAppPage.qml` (About, from the app menu), `NotificationEntry.qml` (a row: its slice of its group's box), `NotificationDelegate.qml` (one notification's text, time and dismiss button), `SettingsPage.qml` |
+| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists, the paged category or app, the apps), `AppsModel` (the Apps grid), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens), `markup` (body markup made safe to show) |
+| `src/qml/` | The UI: `Main.qml` (window and sidebar), `OverviewPage.qml` (All Notifications), `OverviewSection.qml` (one of its lists, with Show all), `CategoryPage.qml` (one category, paged), `AppsPage.qml` (the Apps grid), `AppPage.qml` (one app's notifications, paged), `PageHeader.qml` (a page's title and buttons, drawn as part of the page rather than a toolbar, with the app menu last), `AboutAppPage.qml` (About, from the app menu), `NotificationEntry.qml` (a row: its slice of its group's box), `NotificationDelegate.qml` (one notification's text, time and dismiss button), `SettingsPage.qml` |
 | `src/settings/` | Settings schema (KConfigXT), generated into `NotificationCenterConfig` |
 
 Run from the build tree: `build/debug/bin/notification-center`. No install is needed (see the
@@ -34,18 +34,26 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
 
   Live and Expired together are *unread*.
 
-- **Sidebar:** All Notifications, then the three categories with their totals, then Settings.
+- **Sidebar:** All Notifications, then the three categories with their totals, then Apps, then Settings.
   On narrow windows it folds away behind a menu button.
   - **All Notifications** (the overview): Unread (Live; Expired by Today / Yesterday / Older),
     then Dismissed (Today / Yesterday / Older). Each list shows its newest 10; when it has more,
     "Show all N…" opens that category filtered to that day.
   - **Live / Expired / Dismissed**: the whole category, 50 a page, with Previous / Next.
+  - **Apps**: a grid of every app with notifications stored (`GET /v1/apps`), alphabetical, each
+    icon with a badge of its unread notifications. Clicking one opens its page (← back to the grid):
+    all its notifications, any status, newest first, 50 a page. Live ones are in bold, like unread
+    mail; expired ones have an "Expired" badge; both have ×. Dismissed ones look as elsewhere, and a
+    notification you dismiss here stays listed, as dismissed. **Dismiss All** dismisses the app's
+    unread notifications (every page, as of the last refresh, like Mark All as Read) and **Clear
+    History** deletes its dismissed ones (after asking). An app whose notifications are all deleted
+    leaves the grid.
 
   Every list is grouped by app. Each app group is one box: the app's icon with its name under it
   on the left, and its notifications on the right, separated by lines. The icon is the newest
   notification's (apps such as System Notifications send a different one each time). App groups
   are ordered by their newest notification; within a group, newest first. On a paged view, an
-  app's notifications can fall on more than one page.
+  app's notifications can fall on more than one page. Clicking an app's icon or name opens its page, as in Apps.
 
   Every row shows when the notification arrived (the time for today's, else date and time; the
   full date on hover). "Today", "Yesterday" and "Older" are by local midnight.
@@ -58,7 +66,7 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
   the overview (all unread), and on the Live and Expired pages (that category, and that day when
   the page shows one). It covers every page, up to the newest notification as of the last
   refresh: one that arrives while you look stays unread. **Clear History** (Dismissed and the
-  overview) deletes every dismissed notification. Dismissing a notification on the desktop moves
+  overview) deletes every dismissed notification; on an app's page, only that app's. Dismissing a notification on the desktop moves
   it to Dismissed at the next refresh.
 
 - **Refreshing:** only the open page is fetched, every few seconds (Settings → "Refresh every",

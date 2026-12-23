@@ -21,3 +21,4 @@ ncc_add_qt_test(notification_section_test ${model_sources}
 ncc_add_qt_test(icon_source_test ${icon_sources})
 ncc_add_qt_test(click_target_test ${click_sources})
 ncc_add_qt_test(markup_test ${markup_sources})
+ncc_add_qt_test(apps_model_test ../src/backend/apps_model.hpp ../src/backend/apps_model.cpp ${icon_sources})

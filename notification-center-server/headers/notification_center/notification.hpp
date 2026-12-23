@@ -110,6 +110,19 @@ namespace nc {
         std::optional<std::int64_t> created_at_gte;  // If set: created_at >= this (Unix seconds).
         std::optional<std::int64_t> created_at_lt;   // If set: created_at < this.
         std::optional<std::int64_t> updated_at_lt;   // If set: updated_at < this (leaves out ones replaced since).
+        std::optional<std::string> app_name;         // If set: only this app's (exact match).
+    };
+
+    // An app that has sent notifications (the apps table), with counts of its notifications.
+    struct AppSummary {
+        std::string app_name;       // As the app sends it (Notify's app_name); the key.
+        std::string app_icon;       // Notify's app_icon from its latest notification that had one; may be empty.
+        std::string desktop_entry;  // The "desktop-entry" hint from its latest notification that had one; may be empty.
+        std::int64_t first_seen_at = 0;  // Unix seconds of its first notification.
+        std::int64_t last_seen_at = 0;   // Of its latest notification (or replacement).
+        std::uint64_t total = 0;    // Its notifications stored now (none once its history is cleared).
+        std::uint64_t open = 0;     // Of those, OPEN.
+        std::uint64_t expired = 0;  // Of those, EXPIRED.
     };
 
     // Where a notification was shown on the desktop: what it takes to close its popup.
@@ -149,6 +162,7 @@ namespace nc {
         // ignored). If (bus_id, server_name, dbus_id) is new, inserts it as OPEN. Otherwise the app
         // replaced that notification (replaces_id): its content and updated_at are overwritten,
         // keeping its id, identity and created_at, and it becomes OPEN again if it was not.
+        // Either way its app is added to the apps table, or its entry updated (icon, last seen).
         RecordResult record_notification(const Notification& notification);
 
         // Records a NotificationClosed: sets the status of the notification (bus_id, server_name,
@@ -194,9 +208,14 @@ namespace nc {
         std::vector<Notification> list_notifications_by_status(const std::vector<NotificationStatus>& statuses,
                                                                std::uint64_t offset, std::uint64_t limit);
 
-        // Deletes every notification with any of these statuses, and their history. Returns how
-        // many notifications were deleted.
-        std::uint64_t delete_by_status(const std::vector<NotificationStatus>& statuses);
+        // Deletes every notification with any of these statuses (only app_name's, if set), and
+        // their history. Returns how many notifications were deleted. The apps table keeps the app.
+        std::uint64_t delete_by_status(const std::vector<NotificationStatus>& statuses,
+                                       const std::optional<std::string>& app_name);
+
+        // Every app in the apps table, in alphabetical order (case-insensitive), with counts of
+        // its notifications.
+        std::vector<AppSummary> list_apps();
 
     private:
         SqliteWrapper& db_;
@@ -263,14 +282,20 @@ namespace nc {
     // HTTP/JSON API on a Unix domain socket:
     //
     //   GET    /v1/ping                                         -> 200 {"status":"ok","version":"..."}
-    //   GET    /v1/notifications?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&offset=0&limit=50
+    //   GET    /v1/notifications?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A&offset=0&limit=50
     //                                                           -> 200 [ {notification with status_history}, ... ]
     //                                                              newest first; no status: all of them; the
-    //                                                              date bounds (Unix seconds) are optional;
-    //                                                              header X-Total-Count: matches in all pages
+    //                                                              date bounds (Unix seconds) and app_name are
+    //                                                              optional; header X-Total-Count: matches in
+    //                                                              all pages
+    //   GET    /v1/notifications/{app_name}?offset=0&limit=50   -> the same, for one app (URL-encoded); takes
+    //                                                              the same filters (no status: all of them)
+    //   GET    /v1/apps                                         -> 200 [ {"app_name", "app_icon", "desktop_entry",
+    //                                                              "first_seen_at", "last_seen_at", "total",
+    //                                                              "open", "expired"}, ... ]  alphabetical
     //   POST   /v1/notifications/{id}/dismiss?updated_at=T      -> 204, 404 for an unknown id, 409 if
     //                                                              replaced since T (updated_at optional)
-    //   POST   /v1/notifications/dismiss?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3
+    //   POST   /v1/notifications/dismiss?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A
     //                                                           -> 200 {"dismissed":N}  (unread only; no status: both)
     //      Both dismiss routes set unread (OPEN, EXPIRED) notifications DISMISSED, then close the
     //      popups of the OPEN ones on the desktop (NotificationCloser). Others are left as they are.
@@ -279,7 +304,9 @@ namespace nc {
     //                                                              409 {"conflicts":[ids]} and no change if
     //                                                              any was replaced since its updated_at)
     //      Changes stored statuses only; it closes no popups.
-    //   DELETE /v1/notifications?status=dismissed,closed_by_app -> 200 {"deleted":N}    (not open or expired)
+    //   DELETE /v1/notifications?status=dismissed,closed_by_app&app_name=A
+    //                                                           -> 200 {"deleted":N}    (not open or expired;
+    //                                                              app_name optional)
     //
     // Errors are {"error":"..."} with status 400 (bad request), 404 (unknown route) or 500.
     // Try it with: curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" http://localhost/v1/notifications

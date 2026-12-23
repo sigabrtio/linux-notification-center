@@ -12,6 +12,8 @@ Kirigami.ScrollablePage {
     id: page
 
     signal clearHistoryRequested()
+    // The user clicked an app's icon: show all of its notifications.
+    signal appRequested(string appName)
 
     readonly property NotificationSection section: NotificationBackend.browser
     readonly property bool dismissedCategory: section.category === "dismissed"
@@ -92,6 +94,7 @@ Kirigami.ScrollablePage {
             onDismissRequested: NotificationBackend.dismiss(notificationId)
             onOpenRequested: NotificationBackend.open(notificationId)
             onLinkActivated: link => NotificationBackend.openLink(link)
+            onAppRequested: page.appRequested(appName)
         }
 
         Kirigami.PlaceholderMessage {

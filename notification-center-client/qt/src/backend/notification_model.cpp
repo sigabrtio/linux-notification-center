@@ -221,6 +221,10 @@ QVariant ncc::app::NotificationModel::data(const QModelIndex& index, int role) c
             return group_of(index.row()).app_count;
         case kEndsAppRole:
             return group_of(index.row()).ends_app;
+        case kStatusRole: {
+            QString status = QString::fromLatin1(ncc::to_string(n.status));
+            return status.toLower();
+        }
         case kBodyMarkupRole:
             return ncc::app::body_markup(QString::fromStdString(n.body));
         case kOpensRole:
@@ -246,6 +250,7 @@ QHash<int, QByteArray> ncc::app::NotificationModel::roleNames() const {
         {kEndsAppRole, "endsApp"},
         {kOpensRole, "opens"},
         {kBodyMarkupRole, "bodyMarkup"},
+        {kStatusRole, "status"},
     };
 }
 
@@ -313,6 +318,19 @@ bool ncc::app::NotificationModel::remove(std::int64_t id) {
     // The next row may now start a group, and its group's count changed.
     announce_group_changes(before);
     Q_EMIT countChanged();
+    return true;
+}
+
+bool ncc::app::NotificationModel::set_status(std::int64_t id, ncc::NotificationStatus status) {
+    const auto it = std::find_if(rows.begin(), rows.end(), [id](const ncc::Notification& n) { return n.id == id; });
+    if (it == rows.end()) {
+        return false;
+    }
+    if (it->status != status) {
+        it->status = status;
+        const int row = static_cast<int>(it - rows.begin());
+        Q_EMIT dataChanged(index(row), index(row), {kStatusRole});
+    }
     return true;
 }
 
