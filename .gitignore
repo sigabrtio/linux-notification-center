@@ -3,3 +3,6 @@ user.bazelrc
 compile_commands.json
 .cache/
 notification-center-client/build/
+
+# Snap builds (snapcraft pack)
+*.snap

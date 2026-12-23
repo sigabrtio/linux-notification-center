@@ -1,0 +1,147 @@
+# The snap: the daemon (notification-centerd) and the KDE app (notification-center) in one package.
+#
+# Classic confinement: the daemon records notifications by monitoring the session bus
+# (org.freedesktop.DBus.Monitoring.BecomeMonitor), which strict confinement does not allow. The
+# KDE snapcraft extension supports only strict confinement, so Qt and KDE Frameworks are bundled from
+# Ubuntu 26.04 (core26) instead, and every binary is patched (enable-patchelf) to load the snap's
+# libraries and core26's dynamic linker rather than the host's.
+#
+# Build (from the repository root; builds what is committed, as the parts use the git source):
+#   snapcraft pack
+name: linux-notification-center
+base: core26
+version: "0.1.0"
+summary: Keeps a history of your desktop notifications
+description: |
+  Records every desktop notification your apps send, so you can find, open and dismiss them later:
+  a background service stores them, and a KDE app browses them by status, by day or by app.
+grade: devel
+confinement: classic
+
+platforms:
+  amd64:
+
+apps:
+  notification-centerd:
+    command: usr/bin/notification-centerd
+    # Runs in each user's session, like the systemd user unit in notification-center-server/packaging.
+    daemon: notify
+    daemon-scope: user
+    restart-condition: on-failure
+    restart-delay: 2s
+
+  notification-center:
+    command: usr/bin/notification-center
+    desktop: usr/share/applications/io.github.sigabrtio.NotificationCenter.desktop
+    common-id: io.github.sigabrtio.NotificationCenter
+    environment:
+      # The snap's own data first (icons, KDE Frameworks data), then the desktop's.
+      XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
+
+parts:
+  server:
+    plugin: nil
+    source: .
+    source-type: git
+    build-attributes: [enable-patchelf]
+    build-packages:
+      - ca-certificates
+      - curl
+      - g++
+      - libsystemd-dev
+    override-build: |
+      # Bazelisk, pinned by checksum; it reads the Bazel version from .bazelversion.
+      case "${CRAFT_ARCH_BUILD_ON}" in
+        amd64) sha=22e7d3a188699982f661cf4687137ee52d1f24fec1ec893d91a6c4d791a75de8 ;;
+        arm64) sha=8ded44b58a0d9425a4178af26cf17693feac3b87bdcfef0a2a0898fcd1afc9f2 ;;
+        *) echo "no pinned Bazelisk for ${CRAFT_ARCH_BUILD_ON}" >&2; exit 1 ;;
+      esac
+      curl -fsSL -o bazelisk \
+        "https://github.com/bazelbuild/bazelisk/releases/download/v1.28.1/bazelisk-linux-${CRAFT_ARCH_BUILD_ON}"
+      echo "${sha}  bazelisk" | sha256sum -c -
+      chmod +x bazelisk
+      ./bazelisk build --config=release //notification-center-server/src/main:notification_centerd
+      install -Dm755 bazel-bin/notification-center-server/src/main/notification_centerd \
+        "${CRAFT_PART_INSTALL}/usr/bin/notification-centerd"
+
+  client:
+    plugin: cmake
+    source: .
+    source-type: git
+    source-subdir: notification-center-client
+    build-attributes: [enable-patchelf]
+    cmake-generator: Ninja
+    cmake-parameters:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/usr
+      - -DNCC_APP_ID=io.github.sigabrtio.NotificationCenter
+      - -DNCC_BUILD_TESTS=OFF
+    build-packages:
+      - g++
+      - ninja-build
+      - extra-cmake-modules
+      - qt6-base-dev
+      - qt6-declarative-dev
+      - qt6-declarative-dev-tools
+      - libkirigami-dev
+      - kirigami-addons-dev
+      - libkf6coreaddons-dev
+      - libkf6i18n-dev
+      - libkf6config-dev
+      - libkf6dbusaddons-dev
+      - libkf6statusnotifieritem-dev
+      - libkf6kio-dev
+    stage-packages:
+      # Libraries (their dependencies come along; whatever core26 has is left out).
+      - libqt6core6t64
+      - libqt6gui6
+      - libqt6widgets6
+      - libqt6dbus6
+      - libqt6network6
+      - libqt6qml6
+      - libqt6quick6
+      - libqt6quickcontrols2-6
+      - libqt6waylandclient6
+      - libqt6wlshellintegration6
+      - libkf6configcore6
+      - libkf6configgui6
+      - libkf6coreaddons6
+      - libkf6dbusaddons6
+      - libkf6guiaddons6
+      - libkf6i18n6
+      - libkf6i18nqml6
+      - libkf6kiocore6
+      - libkf6kiogui6
+      - libkf6service6
+      - libkf6statusnotifieritem6
+      # Loaded at run time: QML modules, Qt plugins, and the Plasma look. Bundled so the app never
+      # loads the desktop's copies, which are built for the desktop's (possibly different) Qt.
+      - qml6-module-qtquick
+      - qml6-module-qtquick-controls
+      - qml6-module-qtquick-layouts
+      - qml6-module-qtquick-templates
+      - qml6-module-qtquick-window
+      - qml6-module-org-kde-kirigami
+      - qml6-module-org-kde-kirigamiaddons-formcard
+      - qml6-module-org-kde-desktop
+      - qt6-wayland
+      - qt6-svg-plugins
+      - plasma-integration
+      - kde-style-breeze
+      - breeze-icon-theme
+    override-build: |
+      craftctl default
+      # Qt looks for its plugins and QML modules where the distribution put them (/usr/lib/...),
+      # which outside the snap is the desktop's Qt. qt.conf next to the binary points it into the
+      # snap instead, without environment variables that apps started from here would inherit.
+      triplet="${CRAFT_ARCH_TRIPLET_BUILD_FOR}"
+      cat > "${CRAFT_PART_INSTALL}/usr/bin/qt.conf" <<QTCONF
+      [Paths]
+      Prefix = ..
+      Libraries = lib/${triplet}
+      LibraryExecutables = lib/qt6/libexec
+      Plugins = lib/${triplet}/qt6/plugins
+      QmlImports = lib/${triplet}/qt6/qml
+      Data = share/qt6
+      Translations = share/qt6/translations
+      QTCONF
