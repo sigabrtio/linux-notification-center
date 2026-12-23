@@ -8,6 +8,9 @@
 #
 # Build (from the repository root; builds what is committed, as the parts use the git source):
 #   snapcraft pack
+# snapcraft does not notice new commits in a part it has already pulled: after committing, clean
+# the parts that changed (client, server), or all of them, before packing again:
+#   snapcraft clean client && snapcraft pack
 name: linux-notification-center
 base: core26
 version: "0.1.0"
@@ -29,6 +32,11 @@ apps:
     daemon-scope: user
     restart-condition: on-failure
     restart-delay: 2s
+    environment:
+      # The database goes in $SNAP_USER_DATA/notification-center, not ~/.local/state, so it follows
+      # the snap: snapd copies this folder to the new revision on a refresh, goes back to the old
+      # revision's copy on a revert, and deletes it when the snap is removed.
+      XDG_STATE_HOME: $SNAP_USER_DATA
 
   notification-center:
     command: usr/bin/notification-center
@@ -39,6 +47,17 @@ apps:
       XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
 
 parts:
+  # Removing a snap first saves a snapshot of its data, which snapd keeps for a month. Leave the
+  # notification history out, so removing the snap really deletes it.
+  snapshot-exclusions:
+    plugin: nil
+    override-build: |
+      mkdir -p "${CRAFT_PART_INSTALL}/meta"
+      cat > "${CRAFT_PART_INSTALL}/meta/snapshots.yaml" <<'SNAPSHOTS'
+      exclude:
+        - $SNAP_USER_DATA/notification-center
+      SNAPSHOTS
+
   server:
     plugin: nil
     source: .
