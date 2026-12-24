@@ -145,6 +145,63 @@ TEST_CASE("A replacement updates the existing row") {
     }
 }
 
+TEST_CASE("A portal notification replaces an open one with the same content") {
+    TestDb t;
+    const auto first = t.repo.record_portal_notification(make_notification(1, 100, "Sync successful"));
+    CHECK_FALSE(first.replaced);
+
+    auto again = make_notification(2, 200, "Sync successful");
+    again.app_icon = "new-icon";
+    const auto second = t.repo.record_portal_notification(again);
+    CHECK(second.replaced);
+    CHECK(second.id == first.id);
+
+    // Also one left open by an earlier login.
+    auto next_login = make_notification(3, 300, "Sync successful");
+    next_login.bus_id = "bus-2";
+    CHECK(t.repo.record_portal_notification(next_login).id == first.id);
+
+    const auto stored = t.repo.list_notifications_by_status(kAll, 0, 10);
+    REQUIRE(stored.size() == 1);
+    CHECK(stored[0].server_name == nc::kPortalServerName);
+    CHECK(stored[0].bus_id == kBus);
+    CHECK(stored[0].serial == 1);
+    CHECK(stored[0].created_at == 300);  // It counts as the latest.
+    CHECK(stored[0].updated_at == 300);
+    CHECK(history_statuses(stored[0]) == std::vector{nc::NotificationStatus::kOpen});
+
+    // Any difference in app, title or body makes another notification, wherever the text is split.
+    auto other_app = make_notification(4, 400, "Sync successful");
+    other_app.app_name = "other-app";
+    CHECK_FALSE(t.repo.record_portal_notification(other_app).replaced);
+    auto other_body = make_notification(5, 400, "Sync successful");
+    other_body.body = "other";
+    CHECK_FALSE(t.repo.record_portal_notification(other_body).replaced);
+    auto shifted = make_notification(6, 400, "Sync successfulb");
+    shifted.body = "ody";
+    CHECK_FALSE(t.repo.record_portal_notification(shifted).replaced);
+    CHECK(count(t.db, "SELECT COUNT(*) FROM notifications") == 4);
+}
+
+TEST_CASE("A dismissed portal notification stays, and the next one with its content is new") {
+    TestDb t;
+    std::vector<std::int64_t> ids;
+    for (std::uint64_t serial = 1; serial <= 3; ++serial) {
+        const auto recorded = t.repo.record_portal_notification(
+            make_notification(serial, 100 * static_cast<std::int64_t>(serial), "Sync successful"));
+        CHECK_FALSE(recorded.replaced);
+        ids.push_back(recorded.id);
+        if (serial < 3) {
+            REQUIRE(t.repo.dismiss(recorded.id, std::nullopt)->dismissed == 1);
+        }
+    }
+    CHECK(ids == std::vector<std::int64_t>{1, 2, 3});
+    CHECK(t.repo.list_notifications_by_status({nc::NotificationStatus::kDismissed}, 0, 10).size() == 2);
+    const auto open = t.repo.list_notifications_by_status({nc::NotificationStatus::kOpen}, 0, 10);
+    REQUIRE(open.size() == 1);
+    CHECK(open[0].id == 3);
+}
+
 TEST_CASE("The same dbus_id from another server or another session is a different notification") {
     TestDb t;
     t.repo.record_notification(make_notification(9, 100, "first"));

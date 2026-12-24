@@ -64,6 +64,7 @@ Kirigami.ScrollablePage {
                 anchors.margins: Kirigami.Units.smallSpacing
                 Accessible.name: i18ncp("@info %2 is an app name", "%2, %1 unread", "%2, %1 unread",
                                         cell.unreadCount, cell.displayName)
+                Accessible.onPressAction: button.click()  // Screen readers.
                 onClicked: page.appRequested(cell.appName)
 
                 Controls.ToolTip.text: i18ncp("@info:tooltip", "%1 unread", "%1 unread", cell.unreadCount)

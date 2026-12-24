@@ -2,7 +2,23 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 cc_library(
     name = "lib",
-    srcs = glob(["*.cpp"]),
+    srcs = [
+        "app/desktop_file.cpp",
+        "app/instance_lock.cpp",
+        "app/version.cpp",
+
+        "listeners/dbus_listener.cpp",
+        "listeners/notify_listener.cpp",
+        "listeners/portal_listener.cpp",
+        "listeners/notification_closer.cpp",
+
+        "server/monitor_config.cpp",
+        "server/notification.cpp",
+        "server/notification_server.cpp",
+        "server/sqlite_wrapper.cpp",
+
+        "utils/utils.cpp"
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//notification-center-server/headers",

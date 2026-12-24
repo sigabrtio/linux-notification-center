@@ -14,8 +14,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <httplib.h>
@@ -23,6 +25,7 @@
 
 #include "dbus_test_util.hpp"
 #include "notification_center/notification.hpp"
+#include "notification_center/server.hpp"
 #include "notification_center/version.hpp"
 
 namespace {
@@ -92,7 +95,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     const std::string socket_path = dir.file("api.sock");
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
-    nc::NotificationCenterServer server(db, socket_path);
+    nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
     server.start();
     auto client = api_client(socket_path);
 
@@ -184,6 +187,25 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
         REQUIRE(dismissed.size() == 1);
         CHECK(dismissed.at(0).at("id") == id);  // Not CLOSED_BY_APP.
         CHECK(dismissed.at(0).at("status_history").size() == 2);
+    }
+
+    SECTION("an empty app_name means the app without a name, not every app") {
+        for (const char* name : {"", "named"}) {
+            REQUIRE(nc_test::send_notification(app, name, "hello", "") != 0);
+        }
+        REQUIRE(nc_test::wait_until([&] { return get_json(client, "/v1/notifications", 200).size() == 2; }, 5s));
+        const json unnamed = get_json(client, "/v1/notifications?app_name=", 200);
+        REQUIRE(unnamed.size() == 1);
+        CHECK(unnamed.at(0).at("app_name") == "");
+
+        auto res = client.Post("/v1/notifications/dismiss?app_name=", "", "text/plain");
+        REQUIRE(res);
+        CHECK(json::parse(res->body) == json{{"dismissed", 1}});
+        REQUIRE(client.Post("/v1/notifications/dismiss", "", "text/plain"));
+        res = client.Delete("/v1/notifications?status=dismissed&app_name=");
+        REQUIRE(res);
+        CHECK(json::parse(res->body) == json{{"deleted", 1}});
+        CHECK(get_json(client, "/v1/notifications", 200).size() == 1);
     }
 
     SECTION("bulk dismiss covers unread notifications up to a cutoff, closing the open ones") {
@@ -534,7 +556,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     }
 
     SECTION("a second instance on the same socket is refused, and the first keeps working") {
-        nc::NotificationCenterServer second(db, socket_path);
+        nc::NotificationCenterServer second(db, socket_path, nc::MonitorConfig());
         CHECK_THROWS_AS(second.start(), std::runtime_error);
         get_json(client, "/v1/ping", 200);
     }
@@ -553,6 +575,56 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     sd_bus_flush_close_unref(app);
 }
 
+TEST_CASE("Server records only the sources its configuration enables") {
+    if (!nc_test::dbus_daemon_available()) {
+        SKIP("dbus-daemon is not installed");
+    }
+    nc_test::PrivateBus private_bus;
+    setenv("DBUS_SESSION_BUS_ADDRESS", private_bus.address().c_str(), 1);
+    nc_test::FakeNotificationServer notification_server(private_bus.address());
+    sd_bus* app = nc_test::connect(private_bus.address());
+    TempDir dir;
+    const std::string socket_path = dir.file("api.sock");
+    nc::SqliteWrapper db(":memory:", nc::notifications_schema());
+    nc::upgrade_notifications_schema(db);
+
+    // Sends one notification each way and returns the summaries recorded.
+    const auto recorded_with = [&](const nc::MonitorConfig& config, std::size_t expected) {
+        nc::NotificationCenterServer server(db, socket_path, config);
+        server.start();
+        auto client = api_client(socket_path);
+        nc_test::send_notification(app, "mail", "from notify", "");
+        nc_test::send_portal_notification(app, "app", "1", "from portal", "");
+        nc_test::wait_until([&] { return get_json(client, "/v1/notifications", 200).size() >= expected; }, 5s);
+        std::this_thread::sleep_for(200ms);  // Anything that should not be recorded would be by now.
+        std::set<std::string> summaries;
+        for (const auto& n : get_json(client, "/v1/notifications", 200)) {
+            summaries.insert(n.at("summary").get<std::string>());
+        }
+        server.stop();
+        return summaries;
+    };
+
+    SECTION("both") {
+        CHECK(recorded_with(nc::MonitorConfig::from_json("{}"), 2) ==
+              std::set<std::string>{"from notify", "from portal"});
+    }
+    SECTION("notify only") {
+        CHECK(recorded_with(nc::MonitorConfig::from_json(R"({"portal_enabled": false})"), 1) ==
+              std::set<std::string>{"from notify"});
+    }
+    SECTION("portal only") {
+        CHECK(recorded_with(nc::MonitorConfig::from_json(R"({"notify_enabled": false})"), 1) ==
+              std::set<std::string>{"from portal"});
+    }
+    SECTION("neither: the API still works") {
+        CHECK(recorded_with(nc::MonitorConfig::from_json(R"({"notify_enabled": false, "portal_enabled": false})"), 0)
+                  .empty());
+    }
+
+    sd_bus_flush_close_unref(app);
+}
+
 TEST_CASE("Server replaces a stale socket but never a regular file") {
     if (!nc_test::dbus_daemon_available()) {
         SKIP("dbus-daemon is not installed");
@@ -567,7 +639,7 @@ TEST_CASE("Server replaces a stale socket but never a regular file") {
         const std::string socket_path = dir.file("api.sock");
         leave_stale_socket(socket_path);
 
-        nc::NotificationCenterServer server(db, socket_path);
+        nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
         server.start();
         auto client = api_client(socket_path);
         get_json(client, "/v1/ping", 200);
@@ -578,7 +650,7 @@ TEST_CASE("Server replaces a stale socket but never a regular file") {
         const std::string path = dir.file("not-a-socket");
         std::ofstream(path) << "keep me";
 
-        nc::NotificationCenterServer server(db, path);
+        nc::NotificationCenterServer server(db, path, nc::MonitorConfig());
         CHECK_THROWS_AS(server.start(), std::runtime_error);
         std::ifstream in(path);
         std::string content;
@@ -593,7 +665,7 @@ TEST_CASE("start fails cleanly when the session bus is unreachable") {
     const std::string socket_path = dir.file("api.sock");
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
-    nc::NotificationCenterServer server(db, socket_path);
+    nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
 
     CHECK_THROWS_AS(server.start(), std::runtime_error);
     CHECK_FALSE(std::filesystem::exists(socket_path));

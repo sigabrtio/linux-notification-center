@@ -3,7 +3,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 
 // About the app: name, version, description, homepage and license, from the KAboutData set in
-// main.cpp (the description and homepage are placeholders for now).
+// main.cpp.
 FormCard.AboutPage {
     id: page
 

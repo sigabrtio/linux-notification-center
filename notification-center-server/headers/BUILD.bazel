@@ -9,5 +9,9 @@ cc_library(
     deps = [
         "@cgrapht",
         "@sqlite3",
+        "@glog",
+        "@cpp-httplib//:httplib",
+        "@nlohmann_json//:json",
+        "//third_party/libsystemd",
     ],
 )

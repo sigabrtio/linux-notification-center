@@ -1,13 +1,11 @@
 #pragma once
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include <httplib.h>
@@ -144,6 +142,11 @@ namespace nc {
         bool replaced = false;  // True: it updated an existing notification (same dbus_id from the same server).
     };
 
+    // server_name of notifications from the desktop portal. The portal reports neither ids nor closes,
+    // so these have a dbus_id made here (see record_portal_notification), which means nothing to the
+    // desktop: no NotificationClosed matches it, and NotificationCloser skips it.
+    inline constexpr const char* kPortalServerName = "portal";
+
     // Every status change also adds a status_history row, in the same transaction.
     class NotificationRepository {
     public:
@@ -152,54 +155,58 @@ namespace nc {
         // database call fails; each method is one transaction.
         explicit NotificationRepository(SqliteWrapper& db);
 
-        NotificationRepository(const NotificationRepository&) = delete;
-        NotificationRepository& operator=(const NotificationRepository&) = delete;
-
         // Records a notification the notification server accepted (id, status and history are
         // ignored). If (bus_id, server_name, dbus_id) is new, inserts it as OPEN. Otherwise the app
         // replaced that notification (replaces_id): its content and updated_at are overwritten,
         // keeping its id, identity and created_at, and it becomes OPEN again if it was not.
         // Either way its app is added to the apps table, or its entry updated (icon, last seen).
-        RecordResult record_notification(const Notification& notification);
+        RecordResult record_notification(const Notification& notification) const;
+
+        // Records a notification sent through the desktop portal (server_name, dbus_id, id, status and
+        // history are ignored). Its dbus_id is a hash of its content: app_name, summary and body. If
+        // one with that content is still OPEN, from this login or an earlier one, the new one replaces
+        // it: everything but its id and identity is overwritten, created_at included, so it moves up as
+        // the latest. One that is no longer OPEN stays as it is, and the new one is added next to it.
+        RecordResult record_portal_notification(const Notification& notification) const;
 
         // Records a NotificationClosed: sets the status of the notification (bus_id, server_name,
         // dbus_id), but only if it is OPEN, so a close does not undo a status set earlier (e.g. a
         // dismissal in the app before the popup timed out). Returns its id, or nullopt if no OPEN
         // notification matched.
         std::optional<std::int64_t> record_close(const std::string& bus_id, const std::string& server_name,
-                                                 std::uint32_t dbus_id, NotificationStatus status);
+                                                 std::uint32_t dbus_id, NotificationStatus status) const;
 
         // Dismisses one notification: if it is unread (OPEN or EXPIRED) it becomes DISMISSED;
         // otherwise nothing changes. With updated_at (what the client saw), a notification whose
         // content was replaced since is left alone and the result has conflict set. nullopt if
         // there is no notification with this id.
-        std::optional<Dismissal> dismiss(std::int64_t id, std::optional<std::int64_t> updated_at);
+        std::optional<Dismissal> dismiss(std::int64_t id, std::optional<std::int64_t> updated_at) const;
 
         // Dismisses every unread notification the filter matches, in one transaction. Statuses in
         // the filter other than OPEN and EXPIRED match nothing: handled notifications stay as
         // they are.
-        Dismissal dismiss_matching(const NotificationFilter& filter);
+        Dismissal dismiss_matching(const NotificationFilter& filter) const;
 
         // Returns false if there is no notification with this id. Setting the status it already
         // has changes nothing (and adds no history).
-        bool update_status(std::int64_t id, NotificationStatus status);
+        bool update_status(std::int64_t id, NotificationStatus status) const;
 
         // Sets each listed notification to its status, all or nothing. Unknown ids are ignored;
         // for an id listed twice, the last entry wins. If any entry's updated_at no longer
         // matches, nothing changes and those ids are returned as conflicts.
-        BatchUpdateResult batch_update_status(const std::vector<StatusUpdate>& updates);
+        BatchUpdateResult batch_update_status(const std::vector<StatusUpdate>& updates) const;
 
         // The notifications the filter matches, newest first (created_at, then id), each with its
         // status history.
         std::vector<Notification> list_notifications(const NotificationFilter& filter, std::uint64_t offset,
-                                                     std::uint64_t limit);
+                                                     std::uint64_t limit) const;
 
         // How many notifications the filter matches (all of them, not one page).
-        std::uint64_t count_notifications(const NotificationFilter& filter);
+        std::uint64_t count_notifications(const NotificationFilter& filter) const;
 
         // Runs body, which calls this repository's reads, in one transaction: its reads all see
         // the same state, even while the listener writes (it waits until body is done).
-        void read_consistently(const std::function<void()>& body);
+        void read_consistently(const std::function<void()>& body) const;
 
         // list_notifications with no date bounds.
         std::vector<Notification> list_notifications_by_status(const std::vector<NotificationStatus>& statuses,
@@ -208,140 +215,13 @@ namespace nc {
         // Deletes every notification with any of these statuses (only app_name's, if set), and
         // their history. Returns how many notifications were deleted. The apps table keeps the app.
         std::uint64_t delete_by_status(const std::vector<NotificationStatus>& statuses,
-                                       const std::optional<std::string>& app_name);
+                                       const std::optional<std::string>& app_name) const;
 
         // Every app in the apps table, in alphabetical order (case-insensitive), with counts of
         // its notifications.
-        std::vector<AppSummary> list_apps();
+        std::vector<AppSummary> list_apps() const;
 
     private:
         SqliteWrapper& db_;
     };
-
-    // Watches the session bus for org.freedesktop.Notifications.Notify calls and stores each
-    // notification once the notification server replies with its id.
-    class NotificationListener {
-    private:
-        NotificationRepository repository;
-        sd_bus* bus = nullptr;  // Monitor connection; used only by the worker thread while open.
-        int wake_fd = -1;       // eventfd that tells the worker thread to stop.
-        std::thread worker;
-
-    public:
-        explicit NotificationListener(SqliteWrapper& db);
-        ~NotificationListener();  // Calls close().
-
-        // Un-copyable
-        NotificationListener(const NotificationListener&) = delete;
-        NotificationListener(NotificationListener&&) = delete;
-        NotificationListener& operator=(const NotificationListener&) = delete;
-
-        // Connects to the session bus (DBUS_SESSION_BUS_ADDRESS, else $XDG_RUNTIME_DIR/bus), becomes a
-        // monitor and starts the worker thread. Throws std::runtime_error on failure, std::logic_error if already open.
-        void open();
-        // Stops the worker thread and disconnects. Safe to call when not open.
-        void close();
-    };
-
-    // Closes popups on the desktop (CloseNotification) for notifications dismissed through the API.
-    // Has its own session bus connection: the listener's is a monitor, which cannot send.
-    //
-    // The notification server answers with NotificationClosed (reason 3), which the listener
-    // ignores: by then the notification is no longer OPEN.
-    class NotificationCloser {
-    private:
-        std::mutex mutex;  // sd-bus connections are not thread-safe; requests run on several threads.
-        sd_bus* bus = nullptr;
-        std::string current_bus_id;
-
-    public:
-        NotificationCloser();
-        ~NotificationCloser();  // Calls close().
-
-        // Un-copyable
-        NotificationCloser(const NotificationCloser&) = delete;
-        NotificationCloser(NotificationCloser&&) = delete;
-        NotificationCloser& operator=(const NotificationCloser&) = delete;
-
-        // Connects to the session bus, as NotificationListener::open does. Throws std::runtime_error on
-        // failure, std::logic_error if already open.
-        void open();
-        // Disconnects. Safe to call when not open.
-        void close();
-
-        // Asks each popup's notification server, by the unique name that showed it, to close it.
-        // Skips popups from another session bus (an earlier login: its ids now mean nothing, or
-        // another notification). A notification server that has since gone gets nothing: the bus
-        // drops calls to its unique name, which is never reused. Does not wait for answers;
-        // failures are logged. Returns how many requests were sent.
-        std::size_t close_popups(const std::vector<ShownNotification>& shown);
-    };
-
-    // Records notifications from the session bus (via NotificationListener) and serves them over an
-    // HTTP/JSON API on a Unix domain socket:
-    //
-    //   GET    /v1/ping                                         -> 200 {"status":"ok","version":"..."}
-    //   GET
-    //   /v1/notifications?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A&offset=0&limit=50
-    //                                                           -> 200 [ {notification with status_history}, ... ]
-    //                                                              newest first; no status: all of them; the
-    //                                                              date bounds (Unix seconds) and app_name are
-    //                                                              optional; header X-Total-Count: matches in
-    //                                                              all pages
-    //   GET    /v1/notifications/{app_name}?offset=0&limit=50   -> the same, for one app (URL-encoded); takes
-    //                                                              the same filters (no status: all of them)
-    //   GET    /v1/apps                                         -> 200 [ {"app_name", "app_icon", "desktop_entry",
-    //                                                              "first_seen_at", "last_seen_at", "total",
-    //                                                              "open", "expired"}, ... ]  alphabetical
-    //   POST   /v1/notifications/{id}/dismiss?updated_at=T      -> 204, 404 for an unknown id, 409 if
-    //                                                              replaced since T (updated_at optional)
-    //   POST
-    //   /v1/notifications/dismiss?status=open,expired&created_at_gte=T1&created_at_lt=T2&updated_at_lt=T3&app_name=A
-    //                                                           -> 200 {"dismissed":N}  (unread only; no status: both)
-    //      Both dismiss routes set unread (OPEN, EXPIRED) notifications DISMISSED, then close the
-    //      popups of the OPEN ones on the desktop (NotificationCloser). Others are left as they are.
-    //   PATCH  /v1/notifications  [{"notification_id":1,"status":"DISMISSED","updated_at":T},...]
-    //                                                           -> 200 {"updated":N}    (at most 1000 entries;
-    //                                                              409 {"conflicts":[ids]} and no change if
-    //                                                              any was replaced since its updated_at)
-    //      Changes stored statuses only; it closes no popups.
-    //   DELETE /v1/notifications?status=dismissed,closed_by_app&app_name=A
-    //                                                           -> 200 {"deleted":N}    (not open or expired;
-    //                                                              app_name optional)
-    //
-    // Errors are {"error":"..."} with status 400 (bad request), 404 (unknown route) or 500.
-    // Try it with: curl --unix-socket "$XDG_RUNTIME_DIR/notification-center.sock" http://localhost/v1/notifications
-    //
-    // Lifecycle for a systemd service (Type=notify): construct, start(), send READY=1, wait for SIGTERM, stop().
-    class NotificationCenterServer {
-    private:
-        NotificationListener listener;
-        NotificationCloser closer;
-        NotificationRepository repository;
-        std::string socket_path;
-        std::unique_ptr<httplib::Server> http;
-        std::thread http_thread;
-
-    public:
-        // db must outlive the server and already hold the notifications table.
-        NotificationCenterServer(SqliteWrapper& db, const std::string& socket_path);
-        ~NotificationCenterServer();  // Calls stop().
-
-        // Un-copyable
-        NotificationCenterServer(const NotificationCenterServer&) = delete;
-        NotificationCenterServer(NotificationCenterServer&&) = delete;
-        NotificationCenterServer& operator=(const NotificationCenterServer&) = delete;
-
-        // $XDG_RUNTIME_DIR/notification-center.sock. Throws std::runtime_error if XDG_RUNTIME_DIR is unset.
-        static std::string default_socket_path();
-
-        // Starts the D-Bus listener, binds the socket (replacing a stale socket file left by a crashed
-        // run) and serves requests on a background thread. Returns once requests are being accepted.
-        // Throws std::runtime_error on failure (including another instance already serving the socket),
-        // std::logic_error if already started.
-        void start();
-        // Stops serving, removes the socket file and stops the listener. Safe to call when not started.
-        void stop();
-    };
-
 }

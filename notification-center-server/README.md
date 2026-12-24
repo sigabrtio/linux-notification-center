@@ -19,6 +19,7 @@ it does not replace it or change how notifications are shown.
 - [Storage](#storage)
 - [Lifecycle and systemd integration](#lifecycle-and-systemd-integration)
 - [Files and paths](#files-and-paths)
+- [Configuration](#configuration)
 - [Building, testing and running](#building-testing-and-running)
 - [Dependencies](#dependencies)
 - [Source layout](#source-layout)
@@ -34,7 +35,7 @@ flowchart LR
 
     subgraph daemon["notification-centerd"]
         direction TB
-        listener["NotificationListener<br/>(bus monitor, worker thread)"]
+        listener["NotifyInterfaceListener, PortalListener<br/>(bus monitors, a worker thread each)"]
         server["NotificationCenterServer<br/>(HTTP/JSON, thread pool)"]
         repo["NotificationRepository"]
         wrapper["SqliteWrapper"]
@@ -50,7 +51,7 @@ flowchart LR
     app -- "Notify(...)" --> bus
     bus -- "Notify(...)" --> ns
     ns -- "reply: id" --> bus
-    bus -. "copies of Notify + reply<br/>(BecomeMonitor)" .-> listener
+    bus -. "copies of Notify + reply,<br/>portal AddNotification<br/>(BecomeMonitor)" .-> listener
     wrapper --> db
     server --- sock
     client -- "HTTP over the socket" --> sock
@@ -58,7 +59,7 @@ flowchart LR
 
 The daemon has two halves that share one database:
 
-- **Ingest** (`NotificationListener`): passively watches the session bus and writes every new
+- **Ingest** (`NotifyInterfaceListener`, `PortalListener`): passively watches the session bus and writes every new
   notification to the database with status `OPEN`.
 - **Serve** (`NotificationCenterServer`): answers API requests on the Unix socket, reading from
   the database and marking notifications `DISMISSED`.
@@ -66,15 +67,19 @@ The daemon has two halves that share one database:
 ## Components
 
 All code lives in namespace `nc`. Public headers are in `headers/notification_center/`,
-implementations in `src/lib/`.
+implementations in `src/lib/`, in `app/`, `listeners/`, `server/` and `utils/`.
 
 | Component | Files | Responsibility |
 |---|---|---|
 | `SqliteWrapper` | `sqlite_wrapper.hpp/.cpp` | Owns the SQLite connection. Runs an init script on open, executes statements with `?` placeholders bound from `SqliteParams` (never pasted into SQL), and returns `cgrapht::Result<…, SqliteError>` instead of throwing. |
-| `NotificationRepository` | `notification.hpp`, `notification.cpp` | The data access layer: `record_notification` (new or replaced), `record_close`, `dismiss` and `dismiss_matching` (unread notifications become `DISMISSED`; they report which were `OPEN`), `update_status`, `batch_update_status` (it and `dismiss` can require the `updated_at` the client saw), `list_notifications` (a `NotificationFilter`: statuses, an optional creation-time range and an optional app; with history), `count_notifications` (same filter), `read_consistently` (runs several reads in one transaction, so a page and its total agree), `delete_by_status` (optionally one app's), `list_apps` (the apps table with counts); recording a notification also upserts its app. Each write is one transaction. Turns wrapper errors into `std::runtime_error`. Holds only a reference to the wrapper, so several repositories can share one connection. |
-| `NotificationListener` | `notification.hpp`, `notification_listener.cpp` | Connects to the session bus with sd-bus, turns the connection into a bus monitor, and runs a worker thread that pairs each `Notify` call with the server's reply and stores the result. `open()` / `close()`. |
-| `NotificationCloser` | `notification.hpp`, `notification_listener.cpp` | A second, ordinary bus connection (the monitor cannot send) that asks the notification server to close the popups of notifications dismissed through the API: `CloseNotification(dbus_id)`, sent to the unique name that showed it, without waiting for an answer. Skips notifications from another login's bus, whose ids could now name someone else's popup. |
-| `NotificationCenterServer` | `notification.hpp`, `notification_server.cpp` | Top-level object. Owns a listener, a closer and a repository, binds the Unix socket and serves the HTTP API with cpp-httplib. `start()` / `stop()`. |
+| `NotificationRepository` | `notification.hpp`, `notification.cpp` | The data access layer: `record_notification` (new or replaced), `record_portal_notification` (matched by content), `record_close`, `dismiss` and `dismiss_matching` (unread notifications become `DISMISSED`; they report which were `OPEN`), `update_status`, `batch_update_status` (it and `dismiss` can require the `updated_at` the client saw), `list_notifications` (a `NotificationFilter`: statuses, an optional creation-time range and an optional app; with history), `count_notifications` (same filter), `read_consistently` (runs several reads in one transaction, so a page and its total agree), `delete_by_status` (optionally one app's), `list_apps` (the apps table with counts); recording a notification also upserts its app. Each write is one transaction. Turns wrapper errors into `std::runtime_error`. Holds only a reference to the wrapper, so several repositories can share one connection. |
+| `DBusListener` | `listener.hpp`, `listeners/dbus_listener.cpp` | Base class of the listeners. Connects to the session bus with sd-bus, turns the connection into a bus monitor for the subclass's match rules, and runs a worker thread that passes each message to the subclass's `handle()`. `open()` / `close()`. |
+| `NotifyInterfaceListener` | `listener.hpp`, `listeners/notify_listener.cpp` | Pairs each `Notify` call with the server's reply and stores the result; records closes. |
+| `PortalListener` | `listener.hpp`, `listeners/portal_listener.cpp` | Stores what the desktop portal passes to the desktop. |
+| `MonitorConfig` | `monitor_config.hpp/.cpp` | Which notification sources to record, read from the configuration file (see [Configuration](#configuration)). The server creates a listener for each enabled one. |
+| `app_name_for_id()` | `desktop_file.hpp/.cpp` | An app's name from its desktop file, for portal notifications, which only carry the app's id. |
+| `NotificationCloser` | `listener.hpp`, `listeners/notification_closer.cpp` | A second, ordinary bus connection (the monitor cannot send) that asks the notification server to close the popups of notifications dismissed through the API: `CloseNotification(dbus_id)`, sent to the unique name that showed it, without waiting for an answer. Skips notifications from another login's bus, whose ids could now name someone else's popup. |
+| `NotificationCenterServer` | `server.hpp`, `notification_server.cpp` | Top-level object. Owns the listeners, a closer and a repository, binds the Unix socket and serves the HTTP API with cpp-httplib. `start()` / `stop()`. |
 | `InstanceLock` | `instance_lock.hpp/.cpp` | RAII `flock()` on a lock file next to the database, so only one daemon uses a database at a time. |
 | `notifications_schema()`, `upgrade_notifications_schema()` | `notification.cpp` | The `CREATE TABLE IF NOT EXISTS` script for the first version of the table, and the migrations that bring it up to date (see [Storage](#storage)). Shared by the daemon and the tests. |
 | `main` | `src/main/main.cpp` | Process entry point: argument parsing, paths, lock, database, server, systemd readiness notification and signal handling. |
@@ -87,7 +92,8 @@ main()
  ├── InstanceLock                 (declared first, released last)
  ├── SqliteWrapper db             (the only SQLite connection)
  └── NotificationCenterServer     (references db)
-      ├── NotificationListener    → its own NotificationRepository → db
+      ├── NotifyInterfaceListener → its own NotificationRepository → db
+      ├── PortalListener          → its own NotificationRepository → db
       ├── NotificationRepository  → db
       └── httplib::Server + thread
 ```
@@ -101,7 +107,7 @@ either message, because both are addressed to someone else.
 
 The listener therefore calls `org.freedesktop.DBus.Monitoring.BecomeMonitor`, the same mechanism
 `dbus-monitor` and `busctl monitor` use. The bus then sends the monitor a copy of every message
-matching these rules:
+matching these rules (plus one for the [desktop portal](#portal-notifications)):
 
 ```
 type='method_call',interface='org.freedesktop.Notifications',member='Notify'
@@ -118,7 +124,7 @@ sequenceDiagram
     participant App as Application
     participant Bus as Session bus
     participant NS as Notification server
-    participant L as NotificationListener
+    participant L as NotifyInterfaceListener
     participant DB as SQLite
 
     App->>Bus: Notify(app_name, replaces_id, icon, summary, body, ...) [serial 7]
@@ -167,12 +173,72 @@ Details:
   line) so a misbehaving peer cannot grow memory without bound.
 - Errors while storing are logged to stderr and never stop the worker thread.
 
+### Portal notifications
+
+Some apps never call `Notify`. Flatpaks, and snaps whose `libnotify` notices it runs in one (CLion,
+for example), use the desktop portal: they call `org.freedesktop.portal.Notification` on
+xdg-desktop-portal, which calls the desktop. The listener watches that second call, the only one
+that names the app:
+
+```
+type='method_call',interface='org.freedesktop.impl.portal.Notification',member='AddNotification'
+```
+
+The portal is a poorer source than `Notify`, so these notifications are handled differently:
+
+- **No id comes back**, and the app's own id is no help: `libnotify` counts from 1 each time an
+  app starts. So `dbus_id` is made from the content, a hash of app name, title and body, and
+  `server_name` is `portal`. While a notification is `OPEN`, another with the same content
+  **replaces** it, and counts as the latest (`created_at` is updated too). Once it has been
+  dismissed it stays in the history, and the next one is a new notification.
+- **Nothing reports a close.** A portal notification stays `OPEN` until it is dismissed through
+  the API, whatever happens to its popup, and dismissing it does not close the popup. An app
+  withdrawing its notification (`RemoveNotification`) is ignored.
+- `app_name` is the `Name` in the app's desktop file (`clion_clion` → "CLion"), else the app id.
+  The `desktop-entry` hint is the app id; the portal's other fields are in the `x-portal` hint.
+- It is stored when the call is seen, without waiting for the (empty) reply.
+
+### Decision: forwarded portal notifications are not handled (V1)
+
+*Decided 2026-12-31. To be revisited in V2.*
+
+**Problem.** On some desktops, the program that receives a portal notification may show it by calling
+`Notify` itself. Both listeners then see it, and it is stored twice: once from the portal, under the
+app's name, and once from `Notify`, possibly under the forwarding program's name. The `Notify` copy
+carries nothing that marks it as one. Plasma shows portal notifications itself, so KDE is not
+affected. No desktop has been confirmed to forward yet.
+
+**Decision.** The daemon does not detect or merge copies. Where a desktop forwards, turn the portal
+listener off with `"portal_enabled": false` (see [Configuration](#configuration)); elsewhere, keep
+both on. This keeps the two listeners simple and independent of each other.
+
+**Accepted consequences.**
+
+- Both are on by default, so a desktop that forwards shows duplicates until it is configured.
+- With the portal off, only the forwarded copy is stored, perhaps without the app's real name or icon.
+- There is one configuration per user, not per desktop. Someone who uses several desktops, or the KDE
+  app on another one, may see duplicates. The client could show a warning in that case (not built yet).
+
+**Options for V2.**
+
+| Option | How | Drawback |
+|---|---|---|
+| Skip copies by sender (preferred) | Ignore a `Notify` whose sender owns a bus name starting with `org.freedesktop.impl.portal.desktop.`. Needs an ordinary bus connection to ask who owns it, as a monitor cannot send. | Closes are not seen for these. Assumes that the program forwards from the connection that owns the name, and sends no notifications of its own. |
+| Merge copies, one connection | Both listeners share a connection and thread, so the portal's call is always handled first; match the copy by sender, title and time. | Listeners are no longer independent. |
+| Merge copies in either order | As above, with separate connections, whichever is stored first. | Must also remove the forwarding program from the `apps` table. |
+
+Merging was tried with separate connections and dropped: with no delay between the two calls, the
+copy was often stored first and the merge missed it (500 pairs gave 916 to 992 entries, not 500).
+
+**Before starting on V2,** run `dbus-monitor` on GNOME and Xfce while a Flatpak sends a notification, to
+see whether `AddNotification` is followed by `Notify`, from which connection, and with what name and icon.
+
 ## Threads and concurrency
 
 | Thread | Created by | Does |
 |---|---|---|
 | Main | the process | Startup, then blocks in `sigwait()` until SIGTERM/SIGINT, then shutdown. |
-| Listener worker | `NotificationListener::open()` | `poll()`s the bus socket plus an `eventfd`; processes bus messages and writes to the database. `close()` signals the eventfd and joins it. |
+| Listener workers (one per listener) | `DBusListener::open()` | `poll()`s the bus socket plus an `eventfd`; processes bus messages and writes to the database. `close()` signals the eventfd and joins it. |
 | HTTP accept loop | `NotificationCenterServer::start()` | `httplib::Server::listen_after_bind()`; `stop()` ends it and joins. |
 | HTTP workers | cpp-httplib's thread pool | Run the request handlers (database reads and dismissals) and send the `CloseNotification` calls for dismissals (the closer's connection is guarded by its own mutex). |
 
@@ -197,7 +263,7 @@ HTTP/1.1 with JSON bodies, on a Unix domain socket. There is no TCP listener.
 |---|---|---|
 | `GET /v1/ping` | `200 {"status":"ok","version":"0.1.0"}` | Health check. |
 | `GET /v1/notifications` | `200 [ notification, ... ]` | Newest first (by `created_at`, then `id`), each with its status history. Query parameters: `status`, one or more statuses, comma-separated (`status=open,expired`) and/or repeated, any case; without it, every status. `created_at_gte` and `created_at_lt` (Unix seconds, each optional) keep notifications created at or after, and before, a time; `updated_at_lt` keeps those whose content was last set (created or replaced) before a time; `app_name` keeps one app's (exact match). `offset` (default 0) and `limit` (default 50, at most 1000) count notifications. Header `X-Total-Count`: how many match the filter in all, read in the same transaction as the page; `limit=0` asks for only the count. |
-| `GET /v1/notifications/{app_name}` | `200 [ notification, ... ]` | One app's notifications, every status by default, newest first: the same as `GET /v1/notifications?app_name=...`, with the same parameters, paging and `X-Total-Count`. The name is URL-encoded (`Telegram%20Desktop`); it may contain a slash (`%2F`). |
+| `GET /v1/notifications/{app_name}` | `200 [ notification, ... ]` | One app's notifications, every status by default, newest first: the same as `GET /v1/notifications?app_name=...`, with the same parameters, paging and `X-Total-Count`. The name is URL-encoded (`Telegram%20Desktop`); it may contain a slash (`%2F`). For an app that gave no name, use `?app_name=` instead. |
 | `GET /v1/apps` | `200 [ app, ... ]` | Every app that has sent a notification, alphabetical (ignoring case): `{"app_name", "app_icon", "desktop_entry", "first_seen_at", "last_seen_at", "total", "open", "expired"}`. `app_icon` and `desktop_entry` are the latest non-empty ones the app sent (an icon name or path, and its `.desktop` file name); `total`, `open` and `expired` count its notifications stored now. An app stays listed after its history is cleared, with `total` 0. |
 | `POST /v1/notifications/{id}/dismiss?updated_at=T` | `204` | With `updated_at` (optional; what the client showed), a notification replaced since is left alone: `409`. Otherwise, if the notification is unread (`OPEN` or `EXPIRED`), sets it `DISMISSED` (with a history entry); a handled one keeps its status. Then, if it was `OPEN`, closes its popup on the desktop. `404` for an unknown id. |
 | `POST /v1/notifications/dismiss` | `200 {"dismissed": N}` | Dismisses every unread notification matching `status` (`open` and/or `expired`; default both; others are a `400`), `created_at_gte`, `created_at_lt`, `updated_at_lt` and `app_name`, in one transaction, then closes the popups of the `OPEN` ones. Clients send `created_at_lt` just past the newest notification they showed and `updated_at_lt` as of their last refresh, so one that arrived or was replaced since is not dismissed unseen. |
@@ -253,7 +319,8 @@ A notification:
   `desktop-entry` hint, the app's `.desktop` file name without the extension. Either may be empty;
   clients use them to show the app's icon. Both are computed from the stored columns.
 - `created_at` is Unix time in seconds, taken when the daemon saw the first call; `updated_at`
-  when the last replacement arrived (`created_at` if none).
+  when the last replacement arrived (`created_at` if none). For portal notifications both are the
+  time of the latest one with that content.
 - `status_history` lists every status the notification has had, newest first. It is in the order
   the changes were recorded.
 
@@ -371,7 +438,8 @@ bus, so it is never concatenated into SQL; the tests store strings such as
 `x'); DROP TABLE notifications; --` and read them back unchanged.
 
 **Privacy.** The database holds whatever apps put in notifications: messages, one-time codes.
-Keep it private to your user (mode `0600`, in a directory only you can read).
+The daemon keeps it private to your user: mode `0600`, set at every start, in a directory only you can
+read. Titles and bodies are never logged, as the journal would keep them after the history is cleared.
 
 ## Lifecycle and systemd integration
 
@@ -383,20 +451,25 @@ sends to the journal) and exits cleanly on SIGTERM or Ctrl-C.
 **Startup** (`main.cpp`, then `NotificationCenterServer::start()`):
 
 1. Block SIGTERM and SIGINT.
-2. Parse `--db` and `--socket`; fill in the defaults.
+2. Parse `--db`, `--socket` and `--config`; fill in the defaults. Read the configuration file; an
+   invalid one stops the daemon with an error.
 3. Create the database directory if needed (mode `0700`).
 4. Take the **instance lock** (`<db>.lock`). If another daemon holds it, exit with
    `another notification-centerd (pid N) is already running`.
-5. Open the database: `PRAGMA journal_mode = WAL`, then the schema, then pending migrations.
-6. `start()`: open the D-Bus listener; claim the socket path (see below); bind it, `chmod 0600`;
+5. Make the database file private (`0600`) and open it: `PRAGMA journal_mode = WAL`, then the
+   schema, then pending migrations.
+6. `start()`: open the D-Bus listeners; claim the socket path (see below); bind it, `chmod 0600`;
    start the HTTP thread and wait until it accepts connections. If any step fails, the steps
    already done are undone and the error is reported.
 7. Tell systemd `READY=1` (with a `STATUS=Listening on …` line). Under `Type=notify`, systemd
    only now considers the service started.
 
 **Shutdown** on SIGTERM/SIGINT: tell systemd `STOPPING=1`, then `stop()` stops the HTTP server,
-removes the socket file and closes the listener; the database closes and the lock is released as
+removes the socket file and closes the listeners; the database closes and the lock is released as
 `main()` returns.
+
+**Losing the session bus** stops the daemon with exit code 1, as nothing would be recorded without it;
+`Restart=on-failure` then starts it again.
 
 **Only one instance per database:**
 
@@ -413,6 +486,7 @@ removes the socket file and closes the listener; the database closes and the loc
 | Database | `$XDG_STATE_HOME/notification-center/notifications.db` (usually `~/.local/state/…`) | `--db PATH` |
 | Instance lock | `<database>.lock` | follows `--db` |
 | API socket | `$XDG_RUNTIME_DIR/notification-center.sock` (usually `/run/user/<uid>/…`) | `--socket PATH` |
+| Configuration (optional) | `$XDG_CONFIG_HOME/notification-center/config.json` (usually `~/.config/…`) | `--config PATH` |
 | Session bus | `$DBUS_SESSION_BUS_ADDRESS`, else `unix:path=$XDG_RUNTIME_DIR/bus` | environment |
 
 The split is deliberate: the database is history you want to keep, so it lives in the persistent
@@ -420,6 +494,30 @@ state directory; the socket only means something while the daemon runs, so it li
 per-login runtime directory, which is private to the user and emptied on logout and reboot. If
 `XDG_RUNTIME_DIR` is unset (for example under `sudo` or cron), the daemon refuses to guess and
 asks for `--socket`; it never falls back to `/tmp`.
+
+## Configuration
+
+The configuration file is optional JSON. It says which sources to record. These are the built-in
+settings; one left out of the file keeps its value here:
+
+```json
+{
+  "portal_enabled": true,
+  "notify_enabled": true
+}
+```
+
+| Setting | Records |
+|---|---|
+| `notify_enabled` | `org.freedesktop.Notifications`, which most apps use |
+| `portal_enabled` | The desktop portal, which Flatpaks and some snaps use (see [Portal notifications](#portal-notifications)) |
+
+- Only Plasma has been tested. Another desktop's portal may pass notifications on as `Notify`, which
+  records them twice: set `portal_enabled` to `false` there (see
+  [the decision](#decision-forwarded-portal-notifications-are-not-handled-v1)).
+- With both `false`, nothing new is recorded, and the API still serves what is stored.
+- Restart the daemon after changing the file. Mistakes, such as an unknown setting, stop it from
+  starting, with a message in the log.
 
 ## Building, testing and running
 
@@ -455,7 +553,9 @@ journalctl --user -u notification-centerd -f
 | `sqlite_wrapper_test` | Statements, row mapping, parameter binding (including hostile strings), error codes; transactions commit, roll back on `false` or a throw, refuse to nest, and make other threads wait. |
 | `notification_repository_test` | Every column round trip, identity and the unique keys, replacements (including reopening), closes (only open ones, matched on bus + server + id), status history, listing and counting by status set and creation-time range, dismissing (unread only, reporting which were open), `updated_at` checks on dismissals and batch updates (all or nothing), paging, batch status updates, delete by status with history, a failed write leaving nothing behind, migrating version 0 and 1 databases (including filling in the apps table), the apps table (latest icon kept, counts, alphabetical, kept after clearing), filtering by app, error reporting. |
 | `notification_test` | Status string conversions. |
-| `notification_listener_test` | End to end on a **private `dbus-daemon`**: a fake notification server answers `Notify` and emits `NotificationClosed`. The listener must store exactly the accepted notifications with their identity, every argument and hints of every D-Bus shape; update a replaced one in place; and set the status each close reason stands for. |
+| `monitor_config_test` | Built-in settings, turning a source off, refusing invalid files, default path. |
+| `desktop_file_test` | Finding an app's name: search order, groups and translations, missing files, unsafe ids. |
+| `notification_listener_test` | End to end on a **private `dbus-daemon`**: a fake notification server answers `Notify` and emits `NotificationClosed`. The listener must store exactly the accepted notifications with their identity, every argument and hints of every D-Bus shape; update a replaced one in place; and set the status each close reason stands for. Portal calls are stored under the app's name and untouched by closes. Losing the bus is reported. |
 | `notification_server_test` | End to end from the bus to the HTTP API over a temporary Unix socket: every field, status sets and history, creation-time ranges, paging with `X-Total-Count`, dismissing (404 for unknown ids) and closing the popup (the server's reason-3 answer leaves it `DISMISSED`), bulk dismissing up to a cutoff, the apps list and one app's notifications by URL-encoded name (and app-scoped dismiss and delete), never closing another login's popups, `409` for a stale `updated_at`, batch updates, deleting by status, error responses, socket permissions, refusing a second instance, replacing a stale socket, never overwriting a regular file. |
 | `instance_lock_test` | Exclusivity within and across processes, release on destruction and after a simulated crash. |
 | `version_test`, `cgrapht_smoke_test` | Build sanity checks. |
@@ -513,18 +613,25 @@ Declared in the repository's `MODULE.bazel` (Bazel Central Registry), except lib
 notification-center-server/
 ├── README.md
 ├── headers/notification_center/     public headers  (#include "notification_center/...")
-│   ├── notification.hpp             model, repository, listener, server
+│   ├── notification.hpp             model, repository
+│   ├── listener.hpp                 DBusListener, the two listeners, the closer
+│   ├── server.hpp
+│   ├── utils.hpp                    all the internal helper functions (nc::utils)
 │   ├── sqlite_wrapper.hpp
 │   ├── instance_lock.hpp
+│   ├── monitor_config.hpp           which sources to record
+│   ├── desktop_file.hpp             app names from desktop files
 │   └── version.hpp
 ├── src/
 │   ├── lib/                         //notification-center-server/src/lib
-│   │   ├── notification.cpp         status helpers, schema, NotificationRepository
-│   │   ├── notification_listener.cpp
-│   │   ├── notification_server.cpp
-│   │   ├── sqlite_wrapper.cpp
-│   │   ├── instance_lock.cpp
-│   │   └── version.cpp
+│   │   ├── app/                     desktop_file, instance_lock, version
+│   │   ├── listeners/               dbus_listener, notify_listener, portal_listener, notification_closer
+│   │   ├── server/
+│   │   │   ├── monitor_config.cpp
+│   │   │   ├── notification.cpp     status helpers, schema, NotificationRepository
+│   │   │   ├── notification_server.cpp
+│   │   │   └── sqlite_wrapper.cpp
+│   │   └── utils/utils.cpp
 │   └── main/main.cpp                //notification-center-server/src/main:notification_centerd
 ├── tests/                           //notification-center-server/tests:*
 └── packaging/systemd/notification-centerd.service
@@ -532,11 +639,8 @@ notification-center-server/
 
 ## Known limitations and next steps
 
-- **Portal notifications are not seen.** Sandboxed apps that use
-  `org.freedesktop.portal.Notification` reach the desktop through xdg-desktop-portal, never via
-  `Notify` (on Plasma the portal hands them straight to plasmashell). Watching the portal's
-  `AddNotification`, without storing a notification twice when a portal backend does forward to
-  `Notify`, is the next source to add.
+- **Notifications may be stored twice where the portal forwards to `Notify`.** V1 leaves this to the
+  configuration; see [the decision and the options for V2](#decision-forwarded-portal-notifications-are-not-handled-v1).
 - **Closes the daemon missed are lost.** A notification closed while the daemon was not running
   stays `OPEN` (or `EXPIRED`) until dismissed through the API.
 - **No systemd socket activation.** cpp-httplib cannot adopt an already-open socket, so the

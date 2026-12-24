@@ -346,6 +346,21 @@ TEST_CASE("list_app_notifications puts the app's name in the path, encoded") {
     CHECK(seen[0].params.count("app_name") == 0);
 }
 
+TEST_CASE("list_app_notifications of an app without a name uses the query parameter") {
+    FakeApi api;
+    api.server().Get("/v1/notifications",
+                     [](const httplib::Request&, httplib::Response& res) { reply_page(res, kTwoNotifications, "2"); });
+    api.start();
+
+    REQUIRE(client_for(api.socket_path()).list_app_notifications("", {}, 0, 50).is_ok());
+
+    const auto seen = api.seen();
+    REQUIRE(seen.size() == 1);
+    CHECK(seen[0].path == "/v1/notifications");
+    REQUIRE(seen[0].params.count("app_name") == 1);  // Without it: every app's.
+    CHECK(seen[0].params.find("app_name")->second.empty());
+}
+
 TEST_CASE("list_apps reads every app with its icon and counts") {
     FakeApi api;
     std::string reply = R"([
