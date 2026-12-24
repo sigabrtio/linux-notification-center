@@ -16,6 +16,7 @@
 #include <glog/logging.h>
 
 #include "notification_center/instance_lock.hpp"
+#include "notification_center/monitor_config.hpp"
 #include "notification_center/notification.hpp"
 #include "notification_center/version.hpp"
 
@@ -25,14 +26,17 @@ namespace {
     struct Options {
         std::string db_path;
         std::string socket_path;
+        std::string config_path;  // Empty: the default one, if it exists.
     };
 
     constexpr std::string_view kUsage =
-        "Usage: notification-centerd [--db PATH] [--socket PATH]\n"
+        "Usage: notification-centerd [--db PATH] [--socket PATH] [--config PATH]\n"
         "\n"
         "  --db PATH      SQLite database (default: $XDG_STATE_HOME/notification-center/notifications.db,\n"
         "                 or ~/.local/state/notification-center/notifications.db)\n"
         "  --socket PATH  Unix socket for the API (default: $XDG_RUNTIME_DIR/notification-center.sock)\n"
+        "  --config PATH  What to record on which desktop (default: $XDG_CONFIG_HOME/notification-center/config.json,\n"
+        "                 or ~/.config/notification-center/config.json, if it exists)\n"
         "  --version      Print the version and exit\n"
         "  --help         Print this help and exit\n";
 
@@ -64,6 +68,10 @@ namespace {
                 (arg == "--db" ? options.db_path : options.socket_path) = argv[++i];
                 continue;
             }
+            if (arg == "--config" && i + 1 < argc) {
+                options.config_path = argv[++i];
+                continue;
+            }
             throw std::invalid_argument("unknown or incomplete argument: " + std::string(arg));
         }
         if (options.db_path.empty()) {
@@ -73,6 +81,17 @@ namespace {
             options.socket_path = nc::NotificationCenterServer::default_socket_path();
         }
         return true;
+    }
+
+    // A file named with --config must exist; the default one need not.
+    nc::MonitorConfig load_config(const std::string& config_path) {
+        const std::string path = config_path.empty() ? nc::MonitorConfig::default_path() : config_path;
+        if (config_path.empty() && (path.empty() || !std::filesystem::exists(path))) {
+            LOG(INFO) << "No configuration file; using the built-in configuration";
+            return nc::MonitorConfig();
+        }
+        LOG(INFO) << "Configuration: " << path;
+        return nc::MonitorConfig::from_file(path);
     }
 
     // The database directory holds private data: create it readable by the user only.
@@ -107,6 +126,7 @@ int main(int argc, char** argv) {
             return EXIT_SUCCESS;
         }
 
+        const nc::MonitorConfig config = load_config(options.config_path);
         ensure_parent_directory(options.db_path);
         // One daemon per database: a second one would record every notification again. Taken before
         // anything else is opened, and held until main returns (destroyed after the server and db).
@@ -116,7 +136,7 @@ int main(int argc, char** argv) {
         nc::SqliteWrapper db(options.db_path, "PRAGMA journal_mode = WAL;" + nc::notifications_schema());
         nc::upgrade_notifications_schema(db);
 
-        nc::NotificationCenterServer server(db, options.socket_path);
+        nc::NotificationCenterServer server(db, options.socket_path, config);
         server.start();
 
         LOG(INFO) << "notification-centerd " << nc::version() << ": database " << options.db_path << ", listening on "

@@ -86,6 +86,12 @@ namespace nc_test {
     std::uint32_t send_replacement(sd_bus* client, std::uint32_t replaces_id, const char* app_name,
                                    const char* summary);
 
+    // Makes the call the desktop portal makes on the desktop for an app's notification, with a themed
+    // icon ("dialog-information") and a priority. Returns whether it was sent; no reply is awaited
+    // (nothing on the test bus answers it).
+    bool send_portal_notification(sd_bus* client, const char* app_id, const char* id, const char* title,
+                                  const char* body);
+
     // Sends a notification with actions {"default", "Open"} and a hint of every shape: "urgency"
     // (byte), "category" (string), "x" (int32), "resident" (bool), "image-data" (the spec's
     // (iiibiiay) struct, with 12 pixel bytes) and "x-nested" (a{sv} holding an array of strings),

@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -46,7 +49,7 @@ TEST_CASE("Listener stores notifications sent on the session bus") {
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
     nc::NotificationRepository repository(db);
-    nc::NotificationListener listener(db);
+    nc::NotificationListener listener(db, nc::MonitorConfig());
     listener.open();
 
     sd_bus* client = connect(private_bus.address());
@@ -202,10 +205,83 @@ TEST_CASE("Listener stores notifications sent on the session bus") {
     listener.close();
 }
 
+TEST_CASE("Listener stores what the portal passes to the desktop, as configured") {
+    if (!nc_test::dbus_daemon_available()) {
+        SKIP("dbus-daemon is not installed");
+    }
+
+    nc_test::PrivateBus private_bus;
+    setenv("DBUS_SESSION_BUS_ADDRESS", private_bus.address().c_str(), 1);
+    nc_test::FakeNotificationServer server(private_bus.address());
+    nc::SqliteWrapper db(":memory:", nc::notifications_schema());
+    nc::upgrade_notifications_schema(db);
+    nc::NotificationRepository repository(db);
+    sd_bus* client = connect(private_bus.address());
+
+    SECTION("on KDE, built in") {
+        // An app whose desktop file gives its name.
+        const std::filesystem::path data = std::filesystem::temp_directory_path() / "nc-listener-test-data";
+        std::filesystem::create_directories(data / "applications");
+        std::ofstream(data / "applications" / "clion_clion.desktop") << "[Desktop Entry]\nName=CLion\n";
+        setenv("XDG_DATA_DIRS", data.c_str(), 1);
+        setenv("XDG_CURRENT_DESKTOP", "KDE", 1);
+
+        nc::NotificationListener listener(db, nc::MonitorConfig());
+        listener.open();
+        REQUIRE(nc_test::send_portal_notification(client, "clion_clion", "sync-1", "Sync project", "Sync successful"));
+        REQUIRE(wait_until([&] { return open_notifications(repository).size() == 1; }, 5s));
+        const auto stored = open_notifications(repository).at(0);
+        CHECK(stored.app_name == "CLion");
+        CHECK(stored.app_icon == "dialog-information");
+        CHECK(stored.summary == "Sync project");
+        CHECK(stored.body == "Sync successful");
+        CHECK(stored.server_name == nc::kPortalServerName);
+        CHECK(nc::string_hint(stored, "desktop-entry") == "clion_clion");
+        CHECK(nc::string_hint(stored, "x-portal-id") == "sync-1");
+
+        // The same content under another id replaces it; other content under the same id does not.
+        REQUIRE(nc_test::send_portal_notification(client, "clion_clion", "sync-2", "Sync project", "Sync successful"));
+        REQUIRE(nc_test::send_portal_notification(client, "clion_clion", "sync-2", "Sync project", "Sync failed"));
+        REQUIRE(wait_until([&] { return open_notifications(repository).size() == 2; }, 5s));
+
+        // Notify is recorded as well, and its closes do not touch the portal's.
+        REQUIRE(send_notification(client, "mail", "New message", "") == 42);
+        REQUIRE(wait_until([&] { return open_notifications(repository).size() == 3; }, 5s));
+        for (const auto& n : open_notifications(repository)) {
+            server.close_notification(n.dbus_id, 1);
+        }
+        REQUIRE(wait_until([&] { return open_notifications(repository).size() == 2; }, 5s));
+        std::this_thread::sleep_for(100ms);
+        CHECK(open_notifications(repository).size() == 2);
+        listener.close();
+        std::filesystem::remove_all(data);
+    }
+
+    SECTION("not on another desktop, unless configured") {
+        setenv("XDG_CURRENT_DESKTOP", "GNOME", 1);
+        {
+            nc::NotificationListener listener(db, nc::MonitorConfig());
+            listener.open();
+            REQUIRE(nc_test::send_portal_notification(client, "app", "1", "from the portal", ""));
+            REQUIRE(send_notification(client, "mail", "marker", "") == 42);  // Once stored, both were handled.
+            REQUIRE(wait_until([&] { return open_notifications(repository).size() == 1; }, 5s));
+            CHECK(open_notifications(repository).at(0).summary == "marker");
+        }
+        nc::NotificationListener listener(db, nc::MonitorConfig::from_json(R"({"monitor": {"gnome": ["portal"]}})"));
+        listener.open();
+        REQUIRE(send_notification(client, "mail", "not recorded now", "") == 43);
+        REQUIRE(nc_test::send_portal_notification(client, "app", "1", "from the portal", ""));
+        REQUIRE(wait_until([&] { return open_notifications(repository).size() == 2; }, 5s));
+        CHECK(open_notifications(repository).at(0).summary == "from the portal");
+    }
+
+    sd_bus_flush_close_unref(client);
+}
+
 TEST_CASE("open throws when the session bus is unreachable") {
     setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/nc-test-bus", 1);
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
-    nc::NotificationListener listener(db);
+    nc::NotificationListener listener(db, nc::MonitorConfig());
     CHECK_THROWS_AS(listener.open(), std::runtime_error);
 }

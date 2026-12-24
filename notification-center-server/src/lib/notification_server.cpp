@@ -230,8 +230,9 @@ namespace {
 
 }  // namespace
 
-nc::NotificationCenterServer::NotificationCenterServer(nc::SqliteWrapper& db, const std::string& socket_path)
-    : listener(db), repository(db), socket_path(socket_path) {}
+nc::NotificationCenterServer::NotificationCenterServer(nc::SqliteWrapper& db, const std::string& socket_path,
+                                                       const nc::MonitorConfig& config)
+    : listener(db, config), repository(db), socket_path(socket_path) {}
 
 nc::NotificationCenterServer::~NotificationCenterServer() {
     stop();

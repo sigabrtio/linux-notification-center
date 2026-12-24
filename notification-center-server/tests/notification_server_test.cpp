@@ -92,7 +92,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     const std::string socket_path = dir.file("api.sock");
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
-    nc::NotificationCenterServer server(db, socket_path);
+    nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
     server.start();
     auto client = api_client(socket_path);
 
@@ -534,7 +534,7 @@ TEST_CASE("Server serves notifications from the bus over its Unix socket") {
     }
 
     SECTION("a second instance on the same socket is refused, and the first keeps working") {
-        nc::NotificationCenterServer second(db, socket_path);
+        nc::NotificationCenterServer second(db, socket_path, nc::MonitorConfig());
         CHECK_THROWS_AS(second.start(), std::runtime_error);
         get_json(client, "/v1/ping", 200);
     }
@@ -567,7 +567,7 @@ TEST_CASE("Server replaces a stale socket but never a regular file") {
         const std::string socket_path = dir.file("api.sock");
         leave_stale_socket(socket_path);
 
-        nc::NotificationCenterServer server(db, socket_path);
+        nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
         server.start();
         auto client = api_client(socket_path);
         get_json(client, "/v1/ping", 200);
@@ -578,7 +578,7 @@ TEST_CASE("Server replaces a stale socket but never a regular file") {
         const std::string path = dir.file("not-a-socket");
         std::ofstream(path) << "keep me";
 
-        nc::NotificationCenterServer server(db, path);
+        nc::NotificationCenterServer server(db, path, nc::MonitorConfig());
         CHECK_THROWS_AS(server.start(), std::runtime_error);
         std::ifstream in(path);
         std::string content;
@@ -593,7 +593,7 @@ TEST_CASE("start fails cleanly when the session bus is unreachable") {
     const std::string socket_path = dir.file("api.sock");
     nc::SqliteWrapper db(":memory:", nc::notifications_schema());
     nc::upgrade_notifications_schema(db);
-    nc::NotificationCenterServer server(db, socket_path);
+    nc::NotificationCenterServer server(db, socket_path, nc::MonitorConfig());
 
     CHECK_THROWS_AS(server.start(), std::runtime_error);
     CHECK_FALSE(std::filesystem::exists(socket_path));

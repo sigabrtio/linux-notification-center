@@ -204,6 +204,49 @@ namespace {
         return hints.is_object() ? hints.dump() : std::string("{}");
     }
 
+    // Inside a transaction: adds the notification as OPEN, with history, and its app. Returns its id.
+    std::int64_t insert_notification(nc::SqliteWrapper& db, const nc::Notification& notification,
+                                     const std::string& server_name, std::uint32_t dbus_id) {
+        // Its id is one more than the largest (inside the transaction, so no
+        // other insert can take the same one).
+        const auto ids = value_or_throw(
+            db.query<std::int64_t>(
+                R"sql(
+            INSERT INTO notifications (id, bus_id, sender_id, serial, server_name, dbus_id, app_name, replaces_id,
+                                       app_icon, summary, body, actions, hints, expire_timeout, created_at,
+                                       updated_at, status)
+            VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM notifications), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                    ?10, ?11, ?12, ?13, ?14, ?14, 'OPEN')
+            RETURNING id
+        )sql",
+                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
+                {notification.bus_id, notification.sender_id, clamp_to_int64(notification.serial), server_name,
+                 static_cast<std::int64_t>(dbus_id), notification.app_name,
+                 static_cast<std::int64_t>(notification.replaces_id), notification.app_icon, notification.summary,
+                 notification.body, actions_json(notification), hints_json(notification),
+                 static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
+            "inserting the notification");
+        if (ids.size() != 1) {
+            throw std::runtime_error("inserting the notification returned no id");
+        }
+        add_history(db, ids.front(), nc::NotificationStatus::kOpen, notification.created_at);
+        upsert_app(db, notification);
+        return ids.front();
+    }
+
+    // FNV-1a, folded to 32 bits, of what makes two portal notifications the same one. Written out
+    // because stored ids must not change with the standard library, as std::hash may.
+    std::uint32_t content_id(const nc::Notification& notification) {
+        std::uint64_t hash = 14695981039346656037u;
+        for (const std::string* text : {&notification.app_name, &notification.summary, &notification.body}) {
+            // c_str()'s terminator is included, so that "ab" + "c" and "a" + "bc" differ.
+            for (std::size_t i = 0; i <= text->size(); ++i) {
+                hash = (hash ^ static_cast<unsigned char>(text->c_str()[i])) * 1099511628211u;
+            }
+        }
+        return static_cast<std::uint32_t>(hash ^ (hash >> 32));
+    }
+
 }  // namespace
 
 const std::vector<nc::NotificationStatus>& nc::all_notification_statuses() {
@@ -439,34 +482,53 @@ nc::RecordResult nc::NotificationRepository::record_notification(const nc::Notif
             return true;
         }
 
-        // A new notification. Its id is one more than the largest (inside the transaction, so no
-        // other insert can take the same one).
-        const auto ids = value_or_throw(
-            db_.query<std::int64_t>(
-                R"sql(
-            INSERT INTO notifications (id, bus_id, sender_id, serial, server_name, dbus_id, app_name, replaces_id,
-                                       app_icon, summary, body, actions, hints, expire_timeout, created_at,
-                                       updated_at, status)
-            VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM notifications), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                    ?10, ?11, ?12, ?13, ?14, ?14, 'OPEN')
-            RETURNING id
-        )sql",
-                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
-                {notification.bus_id, notification.sender_id, clamp_to_int64(notification.serial),
-                 notification.server_name, static_cast<std::int64_t>(notification.dbus_id), notification.app_name,
-                 static_cast<std::int64_t>(notification.replaces_id), notification.app_icon, notification.summary,
-                 notification.body, actions_json(notification), hints_json(notification),
-                 static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
-            "record_notification insert");
-        if (ids.size() != 1) {
-            throw std::runtime_error("record_notification insert returned no id");
-        }
-        add_history(db_, ids.front(), nc::NotificationStatus::kOpen, notification.created_at);
-        upsert_app(db_, notification);
-        result = {ids.front(), false};
+        result = {insert_notification(db_, notification, notification.server_name, notification.dbus_id), false};
         return true;
     }),
                     "record_notification");
+    return result;
+}
+
+nc::RecordResult nc::NotificationRepository::record_portal_notification(const nc::Notification& notification) {
+    const std::int64_t dbus_id = content_id(notification);
+    nc::RecordResult result;
+    commit_or_throw(db_.transaction([&] {
+        // The content is compared too, in case two contents have the same hash.
+        const auto replaced = value_or_throw(
+            db_.query<std::int64_t>(
+                R"sql(
+            UPDATE notifications SET
+                replaces_id = ?6, app_icon = ?7, actions = ?8, hints = ?9, expire_timeout = ?10,
+                created_at = ?11, updated_at = ?11
+            WHERE id = (SELECT MAX(id) FROM notifications
+                        WHERE status = 'OPEN' AND server_name = ?1 AND dbus_id = ?2
+                          AND app_name = ?3 AND summary = ?4 AND body = ?5)
+            RETURNING id
+        )sql",
+                [](nc::Statement& stmt) { return static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 0)); },
+                {std::string(nc::kPortalServerName), dbus_id, notification.app_name, notification.summary,
+                 notification.body, static_cast<std::int64_t>(notification.replaces_id), notification.app_icon,
+                 actions_json(notification), hints_json(notification),
+                 static_cast<std::int64_t>(notification.expire_timeout), notification.created_at}),
+            "record_portal_notification replace");
+        if (!replaced.empty()) {
+            upsert_app(db_, notification);
+            result = {replaced.front(), true};
+            return true;
+        }
+
+        // The key (bus_id, server_name, dbus_id) must be unique, and an earlier notification with this
+        // content that is no longer OPEN may hold it. It gives it up for its own negated id, which no
+        // hash can equal.
+        value_or_throw(
+            db_.update("UPDATE notifications SET dbus_id = -id WHERE bus_id = ?1 AND server_name = ?2 AND dbus_id = ?3",
+                       {notification.bus_id, std::string(nc::kPortalServerName), dbus_id}),
+            "record_portal_notification release");
+        result = {insert_notification(db_, notification, nc::kPortalServerName, static_cast<std::uint32_t>(dbus_id)),
+                  false};
+        return true;
+    }),
+                    "record_portal_notification");
     return result;
 }
 
