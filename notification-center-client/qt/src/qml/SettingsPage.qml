@@ -50,9 +50,13 @@ FormCard.FormCardPage {
             from: 1
             to: 60
             value: NotificationCenterConfig.refreshInterval
-            onValueModified: {
-                NotificationCenterConfig.refreshInterval = value;
-                NotificationCenterConfig.save();
+            // Not onValueModified: Kirigami Addons before 1.12 (Ubuntu 26.04's 1.11) lacks it.
+            // valueChanged also fires when the value comes from the setting: skip that case.
+            onValueChanged: {
+                if (value !== NotificationCenterConfig.refreshInterval) {
+                    NotificationCenterConfig.refreshInterval = value;
+                    NotificationCenterConfig.save();
+                }
             }
         }
     }
