@@ -13,6 +13,7 @@
 #include <httplib.h>
 #include <systemd/sd-bus.h>
 
+#include "notification_center/monitor_config.hpp"
 #include "notification_center/sqlite_wrapper.hpp"
 
 namespace nc {
@@ -144,6 +145,11 @@ namespace nc {
         bool replaced = false;  // True: it updated an existing notification (same dbus_id from the same server).
     };
 
+    // server_name of notifications from the desktop portal. The portal reports neither ids nor closes,
+    // so these have a dbus_id made here (see record_portal_notification), which means nothing to the
+    // desktop: no NotificationClosed matches it, and NotificationCloser skips it.
+    inline constexpr const char* kPortalServerName = "portal";
+
     // Every status change also adds a status_history row, in the same transaction.
     class NotificationRepository {
     public:
@@ -161,6 +167,13 @@ namespace nc {
         // keeping its id, identity and created_at, and it becomes OPEN again if it was not.
         // Either way its app is added to the apps table, or its entry updated (icon, last seen).
         RecordResult record_notification(const Notification& notification);
+
+        // Records a notification sent through the desktop portal (server_name, dbus_id, id, status and
+        // history are ignored). Its dbus_id is a hash of its content: app_name, summary and body. If
+        // one with that content is still OPEN, from this login or an earlier one, the new one replaces
+        // it: everything but its id and identity is overwritten, created_at included, so it moves up as
+        // the latest. One that is no longer OPEN stays as it is, and the new one is added next to it.
+        RecordResult record_portal_notification(const Notification& notification);
 
         // Records a NotificationClosed: sets the status of the notification (bus_id, server_name,
         // dbus_id), but only if it is OPEN, so a close does not undo a status set earlier (e.g. a
@@ -218,17 +231,20 @@ namespace nc {
         SqliteWrapper& db_;
     };
 
-    // Watches the session bus for org.freedesktop.Notifications.Notify calls and stores each
-    // notification once the notification server replies with its id.
+    // Watches the session bus for notifications and stores them: Notify calls
+    // (org.freedesktop.Notifications) once the notification server replies with their id, and what the
+    // desktop portal passes to the desktop (org.freedesktop.impl.portal.Notification). The
+    // configuration says which of these to record on which desktop.
     class NotificationListener {
     private:
         NotificationRepository repository;
+        MonitorConfig config;
         sd_bus* bus = nullptr;  // Monitor connection; used only by the worker thread while open.
         int wake_fd = -1;       // eventfd that tells the worker thread to stop.
         std::thread worker;
 
     public:
-        explicit NotificationListener(SqliteWrapper& db);
+        NotificationListener(SqliteWrapper& db, const MonitorConfig& config);
         ~NotificationListener();  // Calls close().
 
         // Un-copyable
@@ -324,7 +340,7 @@ namespace nc {
 
     public:
         // db must outlive the server and already hold the notifications table.
-        NotificationCenterServer(SqliteWrapper& db, const std::string& socket_path);
+        NotificationCenterServer(SqliteWrapper& db, const std::string& socket_path, const MonitorConfig& config);
         ~NotificationCenterServer();  // Calls stop().
 
         // Un-copyable

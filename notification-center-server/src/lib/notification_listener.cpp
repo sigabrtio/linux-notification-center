@@ -6,12 +6,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,11 +23,18 @@
 #include <glog/logging.h>
 #include <nlohmann/json.hpp>
 
+#include "notification_center/desktop_file.hpp"
+
 // File-local helpers (internal linkage).
 namespace {
 
     constexpr const char* kNotificationsName = "org.freedesktop.Notifications";
     constexpr const char* kNotificationsInterface = "org.freedesktop.Notifications";
+
+    // What the portal calls on the desktop. Not the interface apps call on the portal
+    // (org.freedesktop.portal.Notification): each notification passes through both, and only this one
+    // names the app.
+    constexpr const char* kPortalInterface = "org.freedesktop.impl.portal.Notification";
 
     // Notify calls whose reply has not arrived yet. Bounds memory if replies are never seen.
     constexpr std::size_t kMaxPendingCalls = 1024;
@@ -58,17 +67,26 @@ namespace {
 
     // Turns the connection into a monitor that receives copies of the messages matching these rules.
     // After this the connection can no longer send messages.
-    void become_monitor(sd_bus* bus) {
-        const std::string rules[] = {
+    void become_monitor(sd_bus* bus, const nc::MonitorConfig& config) {
+        // Never left empty (MonitorConfig always has a source): no rules would mean every message.
+        std::vector<std::string> rules;
+        if (config.uses(nc::NotificationSource::kNotify)) {
             // New notifications: the call carries the content...
-            std::string("type='method_call',interface='") + kNotificationsInterface + "',member='Notify'",
+            rules.push_back(std::string("type='method_call',interface='") + kNotificationsInterface +
+                            "',member='Notify'");
             // ...and the server's reply carries the id it assigned.
-            std::string("type='method_return',sender='") + kNotificationsName + "'",
+            rules.push_back(std::string("type='method_return',sender='") + kNotificationsName + "'");
             // Failed calls, so their pending entries can be dropped.
-            std::string("type='error',sender='") + kNotificationsName + "'",
-            // A notification went away (timed out, dismissed, closed by the app). Logged only for now.
-            std::string("type='signal',interface='") + kNotificationsInterface + "',member='NotificationClosed'",
-        };
+            rules.push_back(std::string("type='error',sender='") + kNotificationsName + "'");
+            // A notification went away (timed out, dismissed, closed by the app).
+            rules.push_back(std::string("type='signal',interface='") + kNotificationsInterface +
+                            "',member='NotificationClosed'");
+        }
+        if (config.uses(nc::NotificationSource::kPortal)) {
+            // The reply carries nothing, and nothing reports a close.
+            rules.push_back(std::string("type='method_call',interface='") + kPortalInterface +
+                            "',member='AddNotification'");
+        }
         std::vector<char*> strv;
         for (const auto& rule : rules) {
             strv.push_back(const_cast<char*>(rule.c_str()));
@@ -258,6 +276,23 @@ namespace {
         return id;
     }
 
+    // A string member of an object, or "".
+    std::string string_member(const nlohmann::json& object, const char* key) {
+        const auto it = object.find(key);
+        return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
+    }
+
+    // The icon theme name in a portal notification: "icon" is ["themed", [name, fallback, ...]]. Icons
+    // sent as pixels or files are not kept (""): the app's own icon is shown instead.
+    std::string portal_icon(const nlohmann::json& content) {
+        const auto icon = content.find("icon");
+        if (icon == content.end() || !icon->is_array() || icon->size() != 2 || (*icon)[0] != "themed" ||
+            !(*icon)[1].is_array() || (*icon)[1].empty() || !(*icon)[1][0].is_string()) {
+            return "";
+        }
+        return (*icon)[1][0].get<std::string>();
+    }
+
     std::string_view close_reason(std::uint32_t reason) {
         switch (reason) {
             case 1:
@@ -276,8 +311,9 @@ namespace {
 
     class MonitorLoop {
     public:
-        MonitorLoop(sd_bus* bus, int wake_fd, std::string bus_id, nc::NotificationRepository& repository)
-            : bus_(bus), wake_fd_(wake_fd), bus_id_(std::move(bus_id)), repository_(repository) {}
+        MonitorLoop(sd_bus* bus, int wake_fd, std::string bus_id, const nc::MonitorConfig& config,
+                    nc::NotificationRepository& repository)
+            : bus_(bus), wake_fd_(wake_fd), bus_id_(std::move(bus_id)), config_(config), repository_(repository) {}
 
         void run() {
             for (;;) {
@@ -306,6 +342,19 @@ namespace {
         }
 
     private:
+        // Whether to record this source on the desktop in use. Asked when a notification arrives, not
+        // at the start: at login the daemon runs before the desktop does.
+        bool records(nc::NotificationSource source) {
+            if (!desktop_) {
+                desktop_ = nc::current_desktop();
+                if (desktop_) {
+                    LOG(INFO) << "Desktop: " << *desktop_;
+                }
+            }
+            const std::vector<nc::NotificationSource>& sources = config_.sources_for(desktop_.value_or(""));
+            return std::find(sources.begin(), sources.end(), source) != sources.end();
+        }
+
         // Waits for bus traffic or a stop request. Returns false when asked to stop.
         bool wait() {
             pollfd fds[2] = {
@@ -335,7 +384,11 @@ namespace {
                 return;
             }
             if (type == SD_BUS_MESSAGE_METHOD_CALL) {
-                on_notify_call(message);
+                if (sd_bus_message_is_method_call(message, kPortalInterface, "AddNotification") > 0) {
+                    on_portal_notification(message);
+                } else {
+                    on_notify_call(message);
+                }
             } else if (type == SD_BUS_MESSAGE_SIGNAL) {
                 on_notification_closed(message);
             } else if (type == SD_BUS_MESSAGE_METHOD_RETURN || type == SD_BUS_MESSAGE_METHOD_ERROR) {
@@ -346,7 +399,8 @@ namespace {
         // Notify(s app_name, u replaces_id, s app_icon, s summary, s body, as actions, a{sv} hints, i expire_timeout)
         // -> u id
         void on_notify_call(sd_bus_message* message) {
-            if (sd_bus_message_is_method_call(message, kNotificationsInterface, "Notify") <= 0) {
+            if (sd_bus_message_is_method_call(message, kNotificationsInterface, "Notify") <= 0 ||
+                !records(nc::NotificationSource::kNotify)) {
                 return;
             }
             const char* sender = sd_bus_message_get_sender(message);
@@ -400,6 +454,61 @@ namespace {
                 pending_.clear();
             }
             pending_[{sender, cookie}] = std::move(notification);
+        }
+
+        // AddNotification(s app_id, s id, a{sv} notification)
+        //
+        // Stored right away: the reply is empty. The app's id is kept only as a hint: apps number them
+        // from 1 each time they start, so the repository tells notifications apart by their content.
+        void on_portal_notification(sd_bus_message* message) {
+            if (!records(nc::NotificationSource::kPortal)) {
+                return;
+            }
+            const char* sender = sd_bus_message_get_sender(message);
+            std::uint64_t cookie = 0;
+            if (sender == nullptr || sd_bus_message_get_cookie(message, &cookie) < 0) {
+                return;
+            }
+            const char* app_id = nullptr;
+            const char* portal_id = nullptr;
+            nlohmann::json content;
+            if (sd_bus_message_read(message, "ss", &app_id, &portal_id) < 0) {
+                LOG(WARNING) << "Ignoring malformed AddNotification call from " << sender << " (serial " << cookie
+                             << ")";
+                return;
+            }
+            read_hints(message, content);  // The same type as Notify's hints. What can be read is kept.
+
+            nc::Notification notification;
+            notification.bus_id = bus_id_;
+            notification.sender_id = sender;
+            notification.serial = cookie;
+            notification.app_name = nc::app_name_for_id(app_id);
+            notification.app_icon = portal_icon(content);
+            notification.summary = string_member(content, "title");
+            notification.body = string_member(content, content.contains("body") ? "body" : "markup-body");
+            if (notification.summary.empty() && notification.body.empty()) {
+                LOG(WARNING) << "Ignoring AddNotification call from " << sender << " (serial " << cookie
+                             << "): no title or body";
+                return;
+            }
+            // The title and body have their own columns.
+            content.erase("title");
+            content.erase("body");
+            notification.hints =
+                nlohmann::json{{"desktop-entry", app_id}, {"x-portal-id", portal_id}, {"x-portal", content}}.dump(
+                    -1, ' ', false, nlohmann::json::error_handler_t::replace);
+            notification.created_at = now_epoch_seconds();
+
+            try {
+                const nc::RecordResult recorded = repository_.record_portal_notification(notification);
+                LOG(INFO) << "Portal notification: sender " << sender << ", serial " << cookie << ", app \""
+                          << notification.app_name << "\" (" << app_id << "), summary \"" << notification.summary
+                          << "\", " << (recorded.replaced ? "replaced notification id " : "stored as notification id ")
+                          << recorded.id;
+            } catch (const std::exception& e) {
+                LOG(ERROR) << "Failed to store the portal notification with serial " << cookie << ": " << e.what();
+            }
         }
 
         void on_reply(sd_bus_message* message, bool success) {
@@ -476,13 +585,16 @@ namespace {
         sd_bus* bus_;
         int wake_fd_;
         std::string bus_id_;
+        const nc::MonitorConfig& config_;
+        std::optional<std::string> desktop_;  // Once known; it does not change within a login.
         nc::NotificationRepository& repository_;
         std::map<CallKey, nc::Notification> pending_;
     };
 
 }  // namespace
 
-nc::NotificationListener::NotificationListener(nc::SqliteWrapper& db) : repository(db) {}
+nc::NotificationListener::NotificationListener(nc::SqliteWrapper& db, const nc::MonitorConfig& config)
+    : repository(db), config(config) {}
 
 nc::NotificationListener::~NotificationListener() {
     close();
@@ -502,7 +614,7 @@ void nc::NotificationListener::open() {
     check(sd_bus_set_bus_client(new_bus.get(), 1), "sd_bus_set_bus_client");
     check(sd_bus_start(new_bus.get()), "connecting to the session bus");
     std::string id = bus_id(new_bus.get());  // Before becoming a monitor: a monitor cannot send.
-    become_monitor(new_bus.get());
+    become_monitor(new_bus.get(), config);
     LOG(INFO) << "Watching notifications on session bus " << id;
 
     const int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
@@ -512,7 +624,7 @@ void nc::NotificationListener::open() {
 
     bus = new_bus.release();
     wake_fd = fd;
-    worker = std::thread([this, id = std::move(id)] { MonitorLoop(bus, wake_fd, id, repository).run(); });
+    worker = std::thread([this, id = std::move(id)] { MonitorLoop(bus, wake_fd, id, config, repository).run(); });
 }
 
 void nc::NotificationListener::close() {

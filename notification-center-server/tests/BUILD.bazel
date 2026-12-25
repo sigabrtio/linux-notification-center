@@ -96,3 +96,23 @@ cc_test(
         "@catch2//:catch2_main",
     ],
 )
+
+cc_test(
+    name = "monitor_config_test",
+    size = "small",
+    srcs = ["monitor_config_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
+
+cc_test(
+    name = "desktop_file_test",
+    size = "small",
+    srcs = ["desktop_file_test.cpp"],
+    deps = [
+        "//notification-center-server/src/lib",
+        "@catch2//:catch2_main",
+    ],
+)
