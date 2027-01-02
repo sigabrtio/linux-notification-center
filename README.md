@@ -32,7 +32,7 @@ confined snaps may not do.
 start at every login from then on (Settings → "Start at login" turns that off). Only notifications that arrive
 while the service runs are recorded.
 
-Removing the snap **deletes the saved history**. Installing a newer version over the old one keeps it.
+Removing the snap stops the service and **deletes the saved history**. Installing a newer version over the old one keeps it.
 
 ## How it works
 

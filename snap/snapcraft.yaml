@@ -33,7 +33,7 @@ apps:
     # and writes this file to $SNAP_USER_DATA/.config/autostart, which makes snapd start it at login.
     autostart: notification-centerd.desktop
     # It always runs, so without this snapd would put off updates. The old one keeps recording until
-    # the app, or the next login, starts the new one.
+    # the app, or the next login, starts the new one. hooks/remove stops it when the snap is removed.
     refresh-mode: ignore-running
     environment:
       # The database goes in $SNAP_USER_COMMON/notification-center, not ~/.local/state, so removing the
