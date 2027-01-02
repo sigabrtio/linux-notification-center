@@ -174,6 +174,8 @@ namespace {
 ncc::app::NotificationBackend::NotificationBackend(QObject* parent)
     : QObject(parent),
       launcher(QProcessEnvironment::systemEnvironment()),
+      tray_autostart(qEnvironmentVariable("NCC_TRAY_AUTOSTART_FILE"), QStringLiteral("Notification Center"),
+                     QStringLiteral("notification-center --background")),
       browser_section(QStringLiteral("live"), QString(), this),
       apps_model(this),
       page(0),
@@ -225,6 +227,10 @@ QString ncc::app::NotificationBackend::socket_path() const {
 
 bool ncc::app::NotificationBackend::can_start_at_login() const {
     return launcher.can_start_at_login();
+}
+
+bool ncc::app::NotificationBackend::can_show_tray_at_login() const {
+    return tray_autostart.available();
 }
 
 QQmlListProperty<ncc::app::NotificationSection> ncc::app::NotificationBackend::overview() {
@@ -317,6 +323,10 @@ void ncc::app::NotificationBackend::apply_settings() {
     poll_timer.setInterval(std::chrono::seconds(config->refreshInterval()));
     if (const QString failure = launcher.set_start_at_login(config->startAtLogin()); !failure.isEmpty()) {
         qWarning("Cannot change whether notification-centerd starts at login: %s", qUtf8Printable(failure));
+    }
+
+    if (const QString failure = tray_autostart.set_enabled(config->trayAtLogin()); !failure.isEmpty()) {
+        qWarning("Cannot change whether the tray icon is shown at login: %s", qUtf8Printable(failure));
     }
 
     QString new_path;

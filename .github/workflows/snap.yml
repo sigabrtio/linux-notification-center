@@ -1,6 +1,7 @@
-# Builds the x86_64 snap of a released version and attaches it to its GitHub release. The Release
-# workflow calls this for every release. To build one again, for example after a failure, run it from
-# the Actions tab with the release's tag; it replaces the file.
+# Builds the x86_64 snap of a version, attaches it to the version's draft GitHub release, and publishes the
+# release. The Release workflow calls this for every version. If it fails, the release stays a draft: run
+# this again from the Actions tab with the release's tag. A published release cannot be changed (the
+# repository has immutable releases turned on), so there is no replacing the snap of one.
 name: Snap
 
 on:
@@ -20,7 +21,7 @@ concurrency:
   group: snap-${{ inputs.tag }}
 
 permissions:
-  contents: write  # Attach the snap to the release.
+  contents: write  # Attach the snap to the release, and publish it.
 
 jobs:
   amd64:
@@ -64,10 +65,11 @@ jobs:
           QT_QPA_PLATFORM=offscreen timeout 15 dbus-run-session -- "$bin/notification-center" || code=$?
           [ "$code" = 124 ]
 
-      - name: Attach to the release
+      - name: Attach to the release and publish it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           snap="linux-notification-center_${TAG#v}_amd64.snap"
           sha256sum "$snap" > "$snap.sha256"
           gh release upload "$TAG" "$snap" "$snap.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"

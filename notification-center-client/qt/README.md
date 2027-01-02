@@ -15,7 +15,7 @@ See [the client README](../README.md#development-setup-kubuntu--ubuntu) for the 
 | `src/tray_icon.*` | The system tray icon: shows/hides the window, unread count in the tooltip |
 | `src/app_info.hpp.in` | The app id, filled in by CMake from `NCC_APP_ID` |
 | `app.desktop.in` | Launcher entry, generated as `<app id>.desktop` |
-| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists, the paged category or app, the apps), `AppsModel` (the Apps grid), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens), `markup` (body markup made safe to show), `DaemonLauncher` (starts the daemon, in the snap) |
+| `src/backend/` | C++ the QML uses: `NotificationBackend` (talks to the daemon off the UI thread; the overview's lists, the paged category or app, the apps), `AppsModel` (the Apps grid), `NotificationSection` (one list: its filter, its rows and their total), `NotificationModel` (rows ordered and grouped by app), `click_target` (what clicking a notification opens), `markup` (body markup made safe to show), `DaemonLauncher` (starts the daemon, in the snap), `AutostartFile` (what starts at login) |
 | `src/qml/` | The UI: `Main.qml` (window and sidebar), `OverviewPage.qml` (All Notifications), `OverviewSection.qml` (one of its lists, with Show all), `CategoryPage.qml` (one category, paged), `AppsPage.qml` (the Apps grid), `AppPage.qml` (one app's notifications, paged), `PageHeader.qml` (a page's title and buttons, drawn as part of the page rather than a toolbar, with the app menu last), `AboutAppPage.qml` (About, from the app menu), `NotificationEntry.qml` (a row: its slice of its group's box), `NotificationDelegate.qml` (one notification's text, time and dismiss button), `SettingsPage.qml` |
 | `src/settings/` | Settings schema (KConfigXT), generated into `NotificationCenterConfig` |
 
@@ -76,15 +76,20 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
 - **Starting the daemon** (snap only): when nothing answers on the default socket, the app starts
   `notification-centerd`, trying at most every 10 seconds, and it keeps running after the app quits. If the
   daemon that answers has another version (one left running from before an update), the app starts its own
-  with `--replace`, once. Settings → "Start at login" (on by default) keeps a `.desktop` file that snapd reads
-  at login. The snap turns this on with `NCC_DAEMON_COMMAND` and `NCC_AUTOSTART_FILE`; without them, as in a
-  build from source, the app never starts the daemon.
+  with `--replace`, once. The snap turns this on with `NCC_DAEMON_COMMAND`; without it, as in a build from
+  source, the app never starts the daemon.
+
+- **At login** (snap only): the app keeps two `.desktop` files that snapd reads at login, each with a switch in
+  Settings, both on by default: one starts the daemon, the other the app itself with `--background`, as only a
+  tray icon. Since the app starts the daemon, the first switch has no effect while the second is on, and is
+  greyed out. The snap says where the files go with `NCC_DAEMON_AUTOSTART_FILE` and `NCC_TRAY_AUTOSTART_FILE`.
 
 - **Tray icon:** a bell, shown in the tray while there are unread notifications and tucked into the
   tray's overflow otherwise. Left click shows or hides the window; the menu has Quit.
 - **Closing the window** hides it to the tray (Settings → "Keep running in the system tray when
   closed" turns that off). Without a system tray, closing quits.
-- **Starting it again** brings the running window back instead of opening a second copy.
+- **Starting it again** brings the running window back instead of opening a second copy (unless with
+  `--background`, which starts it without showing the window).
 - **Body markup** is shown as Qt StyledText (built into Qt Quick, no extra library): bold, italic, underline,
   line breaks and web links. Images are replaced by their alt text, since loading one could fetch a remote
   image and tell the sender you read it; other tags are dropped, keeping their text. Clicking a link opens only

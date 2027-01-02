@@ -2,8 +2,10 @@
 #   1. It works out the version from the commits since the last release, and opens a pull request that
 #      updates the version numbers and CHANGELOG.md.
 #   2. This workflow runs the required checks on that pull request, and merges it once they pass.
-#   3. release-please tags the merge and publishes the GitHub release.
-#   4. The Snap workflow builds the snap and attaches it to the release, some 20 minutes later.
+#   3. release-please tags the merge and creates the GitHub release, as a draft.
+#   4. The Snap workflow builds the snap, attaches it to the release and publishes it, some 15 minutes later.
+# The draft is needed because the repository has immutable releases turned on: nothing can be attached to
+# one that is published.
 # See "Releases" in the README. If a run fails, fix the cause and run it again from the Actions tab:
 # it carries on from where the last one stopped ("always-update" in release-please-config.json is what
 # makes it pick up a release pull request that is already open).
@@ -108,7 +110,7 @@ jobs:
           echo "::error::The checks passed, but the release pull request could not be merged"
           exit 1
 
-      - name: Publish the release
+      - name: Create the release
         id: publish
         if: steps.merge.outputs.merged == 'true'
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc  # v5.0.4
@@ -116,14 +118,14 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           skip-github-pull-request: true
 
-      - name: Check that it was published
+      - name: Check that it was created
         if: steps.merge.outputs.merged == 'true' && steps.publish.outputs.release_created != 'true'
         run: |
-          echo "::error::The release pull request was merged, but no release was published. Run this workflow again."
+          echo "::error::The release pull request was merged, but no release was created. Run this workflow again."
           exit 1
 
-      # Usually one. The first step also publishes a release that an earlier run merged but did not.
-      - name: List what was published
+      # Usually one. The first step also creates a release that an earlier run merged but did not.
+      - name: List what was created
         id: tags
         env:
           EARLIER: ${{ steps.open.outputs.tag_name }}
@@ -132,7 +134,7 @@ jobs:
           tags=$(jq -cn '[env.EARLIER, env.NEW] | map(select(. != null and . != ""))')
           echo "tags=$tags" | tee -a "$GITHUB_OUTPUT"
 
-  # Called from here because GitHub does not start workflows for a release that GITHUB_TOKEN publishes.
+  # Called from here because GitHub does not start workflows for a release that GITHUB_TOKEN creates.
   snap:
     name: Snap
     needs: release

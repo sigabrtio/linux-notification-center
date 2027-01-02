@@ -5,19 +5,21 @@
 #include <QString>
 #include <QStringList>
 
+#include "autostart_file.hpp"
+
 namespace ncc::app {
 
     // Starts notification-centerd, now and at login, where the package leaves that to the app. The
     // snap does: snapd's own user services are experimental, and off unless the user turns them on.
     //
     // The package says so with two environment variables (see snap/snapcraft.yaml):
-    //   NCC_DAEMON_COMMAND  the command that runs the daemon;
-    //   NCC_AUTOSTART_FILE  the .desktop file that makes snapd start it at login.
+    //   NCC_DAEMON_COMMAND         the command that runs the daemon;
+    //   NCC_DAEMON_AUTOSTART_FILE  the .desktop file that makes snapd start it at login.
     // Without them (a build from source, or a systemd unit) this class does nothing.
     class DaemonLauncher {
     private:
-        QStringList command;     // Empty: not ours to start.
-        QString autostart_file;  // Empty: not ours to start at login.
+        QStringList command;  // Empty: not ours to start.
+        AutostartFile autostart;
         QDeadlineTimer next_start;
         bool replaced;
 

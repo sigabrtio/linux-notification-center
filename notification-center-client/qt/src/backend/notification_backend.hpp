@@ -14,6 +14,7 @@
 #include <QtQml/QQmlListProperty>
 
 #include "apps_model.hpp"
+#include "autostart_file.hpp"
 #include "daemon_launcher.hpp"
 #include "notification_section.hpp"
 
@@ -53,6 +54,8 @@ namespace ncc::app {
         Q_PROPERTY(QString socketPath READ socket_path NOTIFY statusChanged)
         // Whether the app is what starts the daemon at login, so the setting for it applies.
         Q_PROPERTY(bool canStartAtLogin READ can_start_at_login CONSTANT)
+        // Whether the app can start itself at login, as a tray icon.
+        Q_PROPERTY(bool canShowTrayAtLogin READ can_show_tray_at_login CONSTANT)
         // Live; expired today, yesterday, older; dismissed today, yesterday, older.
         Q_PROPERTY(QQmlListProperty<ncc::app::NotificationSection> overview READ overview CONSTANT)
         Q_PROPERTY(int overviewRows READ overview_rows CONSTANT)
@@ -78,6 +81,7 @@ namespace ncc::app {
 
         QTimer poll_timer;
         DaemonLauncher launcher;
+        AutostartFile tray_autostart;
         QList<NotificationSection*> overview_sections;  // Children of this object.
         NotificationSection browser_section;
         AppsModel apps_model;
@@ -108,7 +112,7 @@ namespace ncc::app {
         QString error;
         QString path;  // Empty when no socket path could be determined; error says why.
 
-        // Re-reads NotificationCenterConfig: socket path and refresh interval.
+        // Re-reads NotificationCenterConfig: socket path, refresh interval and what starts at login.
         void apply_settings();
         // After a failed refresh: starts the daemon if it can't be reached and is ours to start.
         // Returns whether it did.
@@ -143,6 +147,7 @@ namespace ncc::app {
         QString error_message() const;
         QString socket_path() const;
         bool can_start_at_login() const;
+        bool can_show_tray_at_login() const;
         QQmlListProperty<NotificationSection> overview();
         int overview_rows() const;
         NotificationSection* browser();

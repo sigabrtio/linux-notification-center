@@ -17,6 +17,10 @@
             <label>Start notification-centerd at login, where the app is what starts it (the snap).</label>
             <default>true</default>
         </entry>
+        <entry name="TrayAtLogin" type="Bool">
+            <label>Start the app at login as a tray icon, where the package leaves that to the app (the snap).</label>
+            <default>true</default>
+        </entry>
         <entry name="RefreshInterval" type="Int">
             <label>Seconds between refreshes.</label>
             <default>3</default>

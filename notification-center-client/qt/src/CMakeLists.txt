@@ -15,6 +15,7 @@ qt_add_qml_module(notification_center
     # run time, so skip it.
     NO_IMPORT_SCAN
     SOURCES
+        backend/autostart_file.hpp backend/autostart_file.cpp
         backend/daemon_launcher.hpp backend/daemon_launcher.cpp
         backend/notification_backend.hpp backend/notification_backend.cpp
         backend/notification_model.hpp backend/notification_model.cpp
