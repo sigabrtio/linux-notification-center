@@ -13,7 +13,7 @@
 #   snapcraft clean client && snapcraft pack
 name: linux-notification-center
 base: core26
-version: "0.2.1"  # x-release-please-version
+version: "0.3.0"  # x-release-please-version
 summary: Keeps a history of your desktop notifications
 description: |
   Records every desktop notification your apps send, so you can find, open and dismiss them later:

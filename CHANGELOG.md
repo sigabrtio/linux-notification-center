@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/sigabrtio/linux-notification-center/compare/v0.2.1...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **app:** Show the tray icon at login ([#9](https://github.com/sigabrtio/linux-notification-center/issues/9)) ([e02c400](https://github.com/sigabrtio/linux-notification-center/commit/e02c400c41c7430cc1974bd52846be1cf8371306))
+
 ## [0.2.1](https://github.com/sigabrtio/linux-notification-center/compare/v0.2.0...v0.2.1) (2027-01-02)
 
 
