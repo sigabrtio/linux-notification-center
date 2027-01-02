@@ -53,6 +53,8 @@ jobs:
           set -euo pipefail
           snap="linux-notification-center_${TAG#v}_amd64.snap"
           ls -l ./*.snap
+          # snapd only installs a snap with a user service (daemon-scope: user) with this turned on.
+          sudo snap set system experimental.user-daemons=true
           sudo snap install --classic --dangerous "./$snap"
           bin=/snap/linux-notification-center/current/usr/bin
           version=$("$bin/notification-centerd" --version)

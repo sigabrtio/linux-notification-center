@@ -16,7 +16,15 @@ It is made and tested for **KDE Plasma**. See [Known limitations](#known-limitat
 
 The app and its background service come as one snap, for x86_64. It is not in the Snap Store yet: download the
 `.snap` file from the [latest release](https://github.com/sigabrtio/linux-notification-center/releases/latest), or
-[build it](#build-the-snap), then install it from the folder it is in:
+[build it](#build-the-snap).
+
+First allow snaps with a service for each user, which snapd still considers experimental:
+
+```bash
+sudo snap set system experimental.user-daemons=true
+```
+
+Then install the snap:
 
 <!-- x-release-please-start-version -->
 ```bash
