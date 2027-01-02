@@ -19,6 +19,7 @@ permissions:
   contents: write       # Push the release branch, merge it, tag.
   issues: write         # release-please's labels.
   pull-requests: write
+  statuses: write       # Report the checks' results.
 
 jobs:
   release:
@@ -44,7 +45,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       # GitHub does not start workflows for what GITHUB_TOKEN does, so the pull request's checks would
-      # never run and the ruleset on main would block it. Starting them by hand is allowed.
+      # never run and the ruleset on main would block it. Starting them by hand is allowed, but GitHub
+      # does not count checks started that way for a pull request. So each job that passed is reported as
+      # a commit status too, under the name the ruleset requires; those do count.
       - name: Run the checks and merge
         id: merge
         if: steps.open.outputs.pr
@@ -61,13 +64,14 @@ jobs:
 
           echo "Waiting for the checks on $sha (pull request $PR)"
           deadline=$((SECONDS + 45 * 60))
+          runs=()
           for workflow in "${workflows[@]}"; do
             while true; do
               # The newest run for this commit; none for the first few seconds.
               result=$(gh run list --workflow "$workflow" --commit "$sha" --event workflow_dispatch --limit 1 \
-                --json status,conclusion --jq '.[0] // {} | "\(.status) \(.conclusion)"')
+                --json status,conclusion,databaseId --jq '.[0] // {} | "\(.status) \(.conclusion) \(.databaseId)"')
               case "$result" in
-                "completed success") echo "$workflow passed"; break ;;
+                "completed success "*) echo "$workflow passed"; runs+=("${result##* }"); break ;;
                 completed*) echo "::error::$workflow on the release pull request: $result"; exit 1 ;;
               esac
               if ((SECONDS > deadline)); then
@@ -77,14 +81,32 @@ jobs:
             done
           done
 
+          for run in "${runs[@]}"; do
+            gh run view "$run" --json jobs --jq '.jobs[] | select(.conclusion == "success") | [.name, .url] | @tsv' |
+              while IFS=$'\t' read -r name url; do
+                gh api "repos/$GH_REPO/statuses/$sha" --silent -f state=success -f context="$name" \
+                  -f description="Passed in the Release workflow" -f target_url="$url"
+                echo "Reported: $name"
+              done
+          done
+
           # Another merge meanwhile is not in this pull request's changelog. Its own run, which is
           # waiting for this one, updates the pull request and releases both.
           if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
             echo "::notice::main has moved on; leaving the release to the next run"
             exit 0
           fi
-          gh pr merge "$PR" --squash --delete-branch --match-head-commit "$sha"
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+          # GitHub may take a moment to count the statuses.
+          for attempt in 1 2 3 4 5 6; do
+            if gh pr merge "$PR" --squash --delete-branch --match-head-commit "$sha"; then
+              echo "merged=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Not merged (attempt $attempt)"
+            sleep 10
+          done
+          echo "::error::The checks passed, but the release pull request could not be merged"
+          exit 1
 
       - name: Publish the release
         id: publish
