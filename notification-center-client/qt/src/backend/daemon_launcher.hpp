@@ -12,7 +12,7 @@ namespace ncc::app {
     //
     // The package says so with two environment variables (see snap/snapcraft.yaml):
     //   NCC_DAEMON_COMMAND  the command that runs the daemon;
-    //   NCC_AUTOSTART_FILE  the .desktop file that makes it start at login.
+    //   NCC_AUTOSTART_FILE  the .desktop file that makes snapd start it at login.
     // Without them (a build from source, or a systemd unit) this class does nothing.
     class DaemonLauncher {
     private:

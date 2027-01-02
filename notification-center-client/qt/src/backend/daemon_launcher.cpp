@@ -15,17 +15,16 @@ namespace {
 
     constexpr std::chrono::seconds kRetryInterval(10);
 
-    // For the snap, snapd reads this file at login and replaces the first word of Exec with the snap's
-    // own command for the daemon.
-    QByteArray autostart_entry(const QStringList& command) {
-        return "[Desktop Entry]\n"
-               "Type=Application\n"
-               "Name=Notification Center service\n"
-               "Comment=Records desktop notifications\n"
-               "NoDisplay=true\n"
-               "Exec=" +
-               command.join(QLatin1Char(' ')).toUtf8() + "\n";
-    }
+    // Read by snapd at login. It runs the snap's app whose "autostart" names this file, with the arguments
+    // in Exec; the program in Exec is ignored. So not NCC_DAEMON_COMMAND ("snap run ..."): the daemon would
+    // get "run ..." as arguments.
+    constexpr const char* kAutostartEntry =
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Notification Center service\n"
+        "Comment=Records desktop notifications\n"
+        "NoDisplay=true\n"
+        "Exec=notification-centerd\n";
 
 }  // namespace
 
@@ -68,7 +67,7 @@ QString ncc::app::DaemonLauncher::set_start_at_login(bool enabled) const {
         return !current.exists() || current.remove() ? QString() : current.errorString();
     }
 
-    const QByteArray entry = autostart_entry(command);
+    const QByteArray entry(kAutostartEntry);
     if (current.open(QIODevice::ReadOnly) && current.readAll() == entry) {
         return QString();
     }

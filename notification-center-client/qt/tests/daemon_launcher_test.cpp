@@ -74,7 +74,8 @@ void DaemonLauncherTest::writes_and_removes_the_autostart_file() {
 
     QCOMPARE(launcher.set_start_at_login(true), QString());
     QVERIFY(contents(file).startsWith("[Desktop Entry]\n"));
-    QVERIFY(contents(file).contains("\nExec=" + environment.value(QStringLiteral("NCC_DAEMON_COMMAND")).toUtf8()));
+    // No arguments: snapd passes them on to the daemon, which would refuse to start.
+    QVERIFY(contents(file).contains("\nExec=notification-centerd\n"));
 
     QCOMPARE(launcher.set_start_at_login(false), QString());
     QVERIFY(!QFile::exists(file));
