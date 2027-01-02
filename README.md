@@ -28,9 +28,9 @@ sudo snap install --classic --dangerous ./linux-notification-center_0.2.1_amd64.
 the same access as an ordinary program: recording notifications means watching the session bus, which
 confined snaps may not do.
 
-**Open Notification Center once** from the application menu: that starts the background service, and makes it
-start at every login from then on (Settings → "Start at login" turns that off). Only notifications that arrive
-while the service runs are recorded.
+**Open Notification Center once** from the application menu: that starts the background service, and from
+then on the service and the app's tray icon start at every login (Settings → "At login" turns either off). Only
+notifications that arrive while the service runs are recorded.
 
 Removing the snap stops the service and **deletes the saved history**. Installing a newer version over the old one keeps it.
 

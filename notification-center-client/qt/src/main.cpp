@@ -1,4 +1,6 @@
 #include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -45,11 +47,24 @@ int main(int argc, char* argv[]) {
     KAboutData::setApplicationData(about);
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("preferences-desktop-notification-bell")));
 
+    const QCommandLineOption background(QStringLiteral("background"),
+                                        i18nc("@info:shell", "Start in the system tray, without showing the window"));
+    QCommandLineParser parser;
+    parser.addOption(background);
+    about.setupCommandLine(&parser);
+    parser.process(app);  // Exits for --help, --version and options it doesn't know.
+    about.processCommandLine(&parser);
+
     // One instance only: starting the app again raises the running window (see below).
     KDBusService service(KDBusService::Unique);
 
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);  // i18n() in QML.
+    if (parser.isSet(background)) {
+        // Hidden until the tray icon is clicked or the app is started again. Even without a tray: at login
+        // the desktop's may not be up yet, and the icon appears once it is.
+        engine.setInitialProperties({{QStringLiteral("visible"), false}});
+    }
     engine.loadFromModule("NotificationCenter", "Main");
     if (engine.rootObjects().isEmpty()) {
         return 1;
@@ -61,11 +76,15 @@ int main(int argc, char* argv[]) {
     }
 
     // Starting the app again (or clicking its launcher) brings this window back, even from the tray.
-    QObject::connect(&service, &KDBusService::activateRequested, window, [window]() {
-        window->show();
-        window->raise();
-        window->requestActivate();
-    });
+    QObject::connect(&service, &KDBusService::activateRequested, window,
+                     [window, &background](const QStringList& arguments) {
+                         if (arguments.contains(QStringLiteral("--") + background.names().first())) {
+                             return;  // Already in the tray, or open: nothing to show.
+                         }
+                         window->show();
+                         window->raise();
+                         window->requestActivate();
+                     });
 
     // The QML singleton, created by the engine; the tray reads the unread count from it.
     auto* backend =

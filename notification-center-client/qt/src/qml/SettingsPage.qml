@@ -63,16 +63,36 @@ FormCard.FormCardPage {
 
     FormCard.FormHeader {
         visible: NotificationBackend.canStartAtLogin
-        title: i18nc("@title:group", "Background service")
+        title: i18nc("@title:group", "At login")
     }
 
     FormCard.FormCard {
         visible: NotificationBackend.canStartAtLogin
 
         FormCard.FormSwitchDelegate {
-            text: i18nc("@option:check", "Start at login")
-            description: i18nc("@info", "Records notifications from when you log in, without opening a window. Turned off, it starts when you open this app.")
-            checked: NotificationCenterConfig.startAtLogin
+            visible: NotificationBackend.canShowTrayAtLogin
+            text: i18nc("@option:check", "Show the tray icon")
+            description: i18nc("@info", "Starts this app in the system tray, without opening its window.")
+            checked: NotificationCenterConfig.trayAtLogin
+            onToggled: {
+                NotificationCenterConfig.trayAtLogin = checked;
+                NotificationCenterConfig.save();
+            }
+        }
+
+        FormCard.FormDelegateSeparator {
+            visible: NotificationBackend.canShowTrayAtLogin
+        }
+
+        FormCard.FormSwitchDelegate {
+            text: i18nc("@option:check", "Record notifications")
+            // The app starts the service whenever it runs, so with the tray icon it always does.
+            readonly property bool implied: NotificationBackend.canShowTrayAtLogin && NotificationCenterConfig.trayAtLogin
+            enabled: !implied
+            description: implied
+                ? i18nc("@info", "Always on with the tray icon, which starts the background service.")
+                : i18nc("@info", "Starts the background service. Turned off, it starts when you open this app.")
+            checked: implied || NotificationCenterConfig.startAtLogin
             onToggled: {
                 NotificationCenterConfig.startAtLogin = checked;
                 NotificationCenterConfig.save();

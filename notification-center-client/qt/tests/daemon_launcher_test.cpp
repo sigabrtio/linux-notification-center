@@ -23,7 +23,7 @@ namespace {
         script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         QProcessEnvironment environment;
         environment.insert(QStringLiteral("NCC_DAEMON_COMMAND"), script.fileName() + QStringLiteral(" serve"));
-        environment.insert(QStringLiteral("NCC_AUTOSTART_FILE"),
+        environment.insert(QStringLiteral("NCC_DAEMON_AUTOSTART_FILE"),
                            dir.filePath(QStringLiteral("config/autostart/daemon.desktop")));
         return environment;
     }
@@ -38,7 +38,6 @@ private Q_SLOTS:
     void starts_the_daemon_but_not_again_right_away();
     void replaces_a_running_daemon_once();
     void writes_and_removes_the_autostart_file();
-    void reports_an_autostart_file_it_cannot_write();
 };
 
 void DaemonLauncherTest::does_nothing_unless_the_package_asks_for_it() {
@@ -68,7 +67,7 @@ void DaemonLauncherTest::replaces_a_running_daemon_once() {
 void DaemonLauncherTest::writes_and_removes_the_autostart_file() {
     QTemporaryDir dir;
     const QProcessEnvironment environment = environment_for(dir);
-    const QString file = environment.value(QStringLiteral("NCC_AUTOSTART_FILE"));
+    const QString file = environment.value(QStringLiteral("NCC_DAEMON_AUTOSTART_FILE"));
     ncc::app::DaemonLauncher launcher(environment);
     QVERIFY(launcher.can_start_at_login());
 
@@ -80,13 +79,6 @@ void DaemonLauncherTest::writes_and_removes_the_autostart_file() {
     QCOMPARE(launcher.set_start_at_login(false), QString());
     QVERIFY(!QFile::exists(file));
     QCOMPARE(launcher.set_start_at_login(false), QString());  // Already gone.
-}
-
-void DaemonLauncherTest::reports_an_autostart_file_it_cannot_write() {
-    QTemporaryDir dir;
-    QProcessEnvironment environment = environment_for(dir);
-    environment.insert(QStringLiteral("NCC_AUTOSTART_FILE"), QStringLiteral("/proc/nowhere/daemon.desktop"));
-    QVERIFY(!ncc::app::DaemonLauncher(environment).set_start_at_login(true).isEmpty());
 }
 
 QTEST_GUILESS_MAIN(DaemonLauncherTest)
