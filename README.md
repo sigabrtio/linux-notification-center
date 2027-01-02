@@ -109,8 +109,9 @@ too, and a `!` in the title is missed, so nothing is released.
 
 The [Release workflow](.github/workflows/release.yml) does this with
 [release-please](https://github.com/googleapis/release-please): it opens a pull request with the new version,
-merges it once the checks pass, and publishes. The [Snap workflow](.github/workflows/snap.yml) then builds the
-x86_64 snap and attaches it to the release, with its SHA-256 checksum, some 20 minutes later.
+merges it once the checks pass, and creates the release as a draft. The
+[Snap workflow](.github/workflows/snap.yml) then builds the x86_64 snap, attaches it with its SHA-256 checksum
+and publishes the release, some 15 minutes later. (GitHub locks a release once it is published.)
 
 Don't edit the version by hand: every place it is written is marked `x-release-please` and listed in
 `release-please-config.json`.
