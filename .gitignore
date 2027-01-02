@@ -2,6 +2,8 @@
 user.bazelrc
 compile_commands.json
 .cache/
+# Written by CLion's Bazel plugin.
+/.clwb/
 notification-center-client/build/
 
 # Snap builds (snapcraft pack)

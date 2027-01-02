@@ -23,7 +23,11 @@ QString ncc::app::icon_source(const QString& app_icon, const QString& desktop_en
     if (!from_desktop_file.isEmpty()) {
         return from_desktop_file;
     }
-    return app_name.toLower();
+    if (!app_name.isEmpty()) {
+        return app_name.toLower();
+    }
+    // Kirigami.Icon draws nothing for an empty source, not even its fallback.
+    return QStringLiteral("preferences-desktop-notification-bell");
 }
 
 QString ncc::app::desktop_entry_icon(const QString& desktop_entry) {

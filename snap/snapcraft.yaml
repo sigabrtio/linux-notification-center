@@ -18,6 +18,7 @@ summary: Keeps a history of your desktop notifications
 description: |
   Records every desktop notification your apps send, so you can find, open and dismiss them later:
   a background service stores them, and a KDE app browses them by status, by day or by app.
+license: GPL-2.0-or-later
 grade: devel
 confinement: classic
 
@@ -82,6 +83,7 @@ parts:
       ./bazelisk build --config=release //notification-center-server/src/main:notification_centerd
       install -Dm755 bazel-bin/notification-center-server/src/main/notification_centerd \
         "${CRAFT_PART_INSTALL}/usr/bin/notification-centerd"
+      install -Dm644 LICENSE "${CRAFT_PART_INSTALL}/usr/share/doc/linux-notification-center/LICENSE"
 
   client:
     plugin: cmake

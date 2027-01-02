@@ -217,6 +217,12 @@ cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient
 cgrapht::Result<ncc::NotificationPage, ncc::Error> ncc::NotificationCenterClient::list_app_notifications(
     const std::string& app_name, const ncc::NotificationFilter& filter, std::uint64_t offset,
     std::uint64_t limit) const {
+    if (app_name.empty()) {
+        // An app that gave no name can't be named in the path: use the query parameter.
+        ncc::NotificationFilter unnamed_app = filter;
+        unnamed_app.app_name = app_name;
+        return list_notifications(unnamed_app, offset, limit);
+    }
     ncc::NotificationFilter without_app = filter;
     without_app.app_name.reset();  // The path names the app.
     return list_page("/v1/notifications/" + url_encode(app_name) + "?offset=" + std::to_string(offset) +

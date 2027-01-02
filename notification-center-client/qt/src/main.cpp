@@ -29,14 +29,16 @@ int main(int argc, char* argv[]) {
     KAboutData about(QString::fromLatin1(ncc::app::kAppComponent), i18nc("@title", "Notification Center"),
                      QString::fromUtf8(ncc::version().data(), static_cast<qsizetype>(ncc::version().size())),
                      i18n("Browse and dismiss saved desktop notifications"), KAboutLicense::Unknown);
+    about.setLicense(KAboutLicense::GPL_V2, KAboutLicense::OrLaterVersions);
     // The app id (D-Bus name, Wayland app id, .desktop file name) comes from NCC_APP_ID in CMake.
     about.setOrganizationDomain(ncc::app::kAppDomain);
     about.setDesktopFileName(QString::fromLatin1(ncc::app::kAppId));
-    // Shown on the About page. The description is a PLACEHOLDER until the project has a write-up.
+    about.setCopyrightStatement(i18n("© 2026 Amartya Datta Gupta"));
+    // Shown on the About page, whose License section leaves out "or later".
     about.setOtherText(
-        i18n("A notification history for the Linux desktop: notification-centerd records every "
-             "desktop notification, and this app lets you browse and dismiss them.\n\n"
-             "(Placeholder: a fuller description of the project is coming.)"));
+        i18n("Notification Center keeps a history of your desktop notifications, so you can find, open and "
+             "dismiss them later. Everything stays on your computer.\n\n"
+             "Free software under the GNU General Public License, version 2 or later."));
     about.setHomepage(QStringLiteral("https://github.com/sigabrtio/linux-notification-center"));
     // No bug tracker yet (the default would send reports to KDE's).
     about.setBugAddress(QByteArray());

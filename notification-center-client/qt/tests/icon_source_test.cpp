@@ -23,6 +23,7 @@ private Q_SLOTS:
     void initTestCase();
     void app_icon_wins();
     void desktop_entry_icon_is_next();
+    void nothing_known_is_the_bell();
     void app_name_is_the_last_resort();
     void desktop_entry_names_cannot_reach_other_directories();
 };
@@ -45,6 +46,11 @@ void IconSourceTest::app_icon_wins() {
              QStringLiteral("file:///tmp/avatar%20one.png"));
     QCOMPARE(ncc::app::icon_source(QStringLiteral("file:///tmp/avatar.png"), entry, QStringLiteral("Mail")),
              QStringLiteral("file:///tmp/avatar.png"));
+}
+
+void IconSourceTest::nothing_known_is_the_bell() {
+    QCOMPARE(ncc::app::icon_source(QString(), QString(), QString()),
+             QStringLiteral("preferences-desktop-notification-bell"));
 }
 
 void IconSourceTest::desktop_entry_icon_is_next() {

@@ -90,5 +90,5 @@ Run from the build tree: `build/debug/bin/notification-center`. No install is ne
   (most single-window apps); some, such as Firefox, open a new window instead. Logic in
   `src/backend/click_target.{hpp,cpp}`, launching (KIO) in `NotificationBackend::open`.
 - **App menu** (☰, rightmost on every page): About, and Quit, which exits even when closing the window would
-  only hide it to the tray. The About page's description is a placeholder, set in `main.cpp`, with the homepage link.
+  only hide it to the tray. The About page's description, license and homepage link are set in `main.cpp`.
 - **Shortcuts:** F5 refresh, Ctrl+Q quit.

@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -8,7 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include <stdlib.h>
+
 #include "notification_center/sqlite_wrapper.hpp"
+#include "notification_center/utils.hpp"
 
 namespace {
 
@@ -270,4 +275,27 @@ TEST_CASE("another thread's statement waits until the transaction ends") {
                                        [](nc::Statement& stmt) { return column_text(stmt.get(), 0); }, {});
     REQUIRE(names.is_ok());
     CHECK(names.get_ok() == std::vector<std::string>{"alpha", "beta", "outside"});
+}
+
+TEST_CASE("A private database file and its WAL files are only for the user") {
+    namespace fs = std::filesystem;
+    char dir_template[] = "/tmp/nc-private-db-XXXXXX";
+    REQUIRE(mkdtemp(dir_template) != nullptr);
+    const std::string path = std::string(dir_template) + "/test.db";
+    const fs::perms user_only = fs::perms::owner_read | fs::perms::owner_write;
+
+    SECTION("new") {}
+    SECTION("created earlier with a wider mode") {
+        std::ofstream(path).close();
+        fs::permissions(path, user_only | fs::perms::group_read | fs::perms::others_read);
+    }
+
+    nc::utils::ensure_private_file(path);
+    {
+        nc::SqliteWrapper db(path, std::string("PRAGMA journal_mode = WAL;") + kInit);
+        CHECK(fs::status(path).permissions() == user_only);
+        CHECK(fs::status(path + "-wal").permissions() == user_only);
+        CHECK(fs::status(path + "-shm").permissions() == user_only);
+    }
+    fs::remove_all(dir_template);
 }

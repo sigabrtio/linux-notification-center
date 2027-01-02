@@ -287,3 +287,22 @@ std::uint32_t nc_test::send_rich_notification(sd_bus* client) {
     sd_bus_message_unref(call);
     return id;
 }
+
+bool nc_test::send_portal_notification(sd_bus* client, const char* app_id, const char* id, const char* title,
+                                       const char* body) {
+    sd_bus_message* call = nullptr;
+    // Addressed to a connection that exists (the fake notification server): the bus shows monitors
+    // the call whether or not anything handles it.
+    if (sd_bus_message_new_method_call(client, &call, "org.freedesktop.Notifications",
+                                       "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.Notification",
+                                       "AddNotification") < 0) {
+        return false;
+    }
+    const bool sent = sd_bus_message_append(call, "ssa{sv}", app_id, id, 4, "title", "s", title, "body", "s", body,
+                                            "priority", "s", "normal", "icon", "(sv)", "themed", "as", 2,
+                                            "dialog-information", "dialog-information-symbolic") >= 0 &&
+                      sd_bus_message_set_expect_reply(call, 0) >= 0 && sd_bus_send(client, call, nullptr) >= 0 &&
+                      sd_bus_flush(client) >= 0;
+    sd_bus_message_unref(call);
+    return sent;
+}

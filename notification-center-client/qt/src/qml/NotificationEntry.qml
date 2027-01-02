@@ -127,6 +127,7 @@ ColumnLayout {
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
             Accessible.role: Accessible.Button
             Accessible.name: Controls.ToolTip.text
+            Accessible.onPressAction: entry.appRequested()  // Screen readers.
 
             Kirigami.Icon {
                 Layout.alignment: Qt.AlignHCenter
