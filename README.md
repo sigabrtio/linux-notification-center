@@ -16,15 +16,7 @@ It is made and tested for **KDE Plasma**. See [Known limitations](#known-limitat
 
 The app and its background service come as one snap, for x86_64. It is not in the Snap Store yet: download the
 `.snap` file from the [latest release](https://github.com/sigabrtio/linux-notification-center/releases/latest), or
-[build it](#build-the-snap).
-
-First allow snaps with a service for each user, which snapd still considers experimental:
-
-```bash
-sudo snap set system experimental.user-daemons=true
-```
-
-Then install the snap:
+[build it](#build-the-snap), then install it from the folder it is in:
 
 <!-- x-release-please-start-version -->
 ```bash
@@ -36,8 +28,9 @@ sudo snap install --classic --dangerous ./linux-notification-center_0.1.0_amd64.
 the same access as an ordinary program: recording notifications means watching the session bus, which
 confined snaps may not do.
 
-The service starts by itself. Open **Notification Center** from the application menu to see your
-notifications. Only those that arrive while the service runs are recorded.
+**Open Notification Center once** from the application menu: that starts the background service, and makes it
+start at every login from then on (Settings → "Start at login" turns that off). Only notifications that arrive
+while the service runs are recorded.
 
 Removing the snap **deletes the saved history**. Installing a newer version over the old one keeps it.
 

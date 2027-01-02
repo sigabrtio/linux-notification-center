@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -138,6 +140,70 @@ TEST_CASE("A stale pid from an earlier run is overwritten") {
     std::string content;
     std::getline(in, content);
     CHECK(content == std::to_string(getpid()));
+}
+
+TEST_CASE("stop_holder stops the process holding the lock") {
+    TempDir dir;
+    const auto path = dir.file("db.lock");
+    int ready[2];
+    REQUIRE(::pipe(ready) == 0);
+    const pid_t child = fork();
+    REQUIRE(child >= 0);
+    if (child == 0) {
+        ::signal(SIGTERM, SIG_DFL);  // Not Catch2's handler.
+        new nc::InstanceLock(path);
+        [[maybe_unused]] const auto written = ::write(ready[1], "x", 1);
+        for (;;) {
+            ::pause();
+        }
+    }
+    char byte = 0;
+    REQUIRE(::read(ready[0], &byte, 1) == 1);
+    ::close(ready[0]);
+    ::close(ready[1]);
+
+    nc::InstanceLock::stop_holder(path, std::chrono::seconds(5));
+
+    int status = 0;
+    REQUIRE(waitpid(child, &status, 0) == child);
+    CHECK(WIFSIGNALED(status));
+    CHECK(WTERMSIG(status) == SIGTERM);
+    CHECK(in_child_process([&] { return try_lock(path); }) == kLocked);
+}
+
+TEST_CASE("stop_holder gives up on a process that does not stop") {
+    TempDir dir;
+    const auto path = dir.file("db.lock");
+    int ready[2];
+    REQUIRE(::pipe(ready) == 0);
+    const pid_t child = fork();
+    REQUIRE(child >= 0);
+    if (child == 0) {
+        ::signal(SIGTERM, SIG_IGN);
+        new nc::InstanceLock(path);
+        [[maybe_unused]] const auto written = ::write(ready[1], "x", 1);
+        for (;;) {
+            ::pause();
+        }
+    }
+    char byte = 0;
+    REQUIRE(::read(ready[0], &byte, 1) == 1);
+    ::close(ready[0]);
+    ::close(ready[1]);
+
+    CHECK_THROWS_WITH(nc::InstanceLock::stop_holder(path, std::chrono::milliseconds(200)),
+                      Catch::Matchers::ContainsSubstring("did not stop"));
+    ::kill(child, SIGKILL);
+    REQUIRE(waitpid(child, nullptr, 0) == child);
+}
+
+TEST_CASE("stop_holder leaves a leftover pid alone when the lock is free") {
+    TempDir dir;
+    const auto path = dir.file("db.lock");
+    std::ofstream(path) << getpid() << "\n";  // Signalling it would end this test.
+
+    CHECK_NOTHROW(nc::InstanceLock::stop_holder(path, std::chrono::seconds(1)));
+    CHECK_NOTHROW(nc::InstanceLock::stop_holder(dir.file("never-made.lock"), std::chrono::seconds(1)));
 }
 
 TEST_CASE("A lock file that cannot be created throws") {

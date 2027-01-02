@@ -28,16 +28,18 @@ platforms:
 apps:
   notification-centerd:
     command: usr/bin/notification-centerd
-    # Runs in each user's session, like the systemd user unit in notification-center-server/packaging.
-    daemon: notify
-    daemon-scope: user
-    restart-condition: on-failure
-    restart-delay: 2s
+    # Not a service: it must run in the user's session, and snapd installs snaps with user services
+    # (daemon-scope: user) only where experimental.user-daemons is turned on. Instead the app starts it,
+    # and writes this file to $SNAP_USER_DATA/.config/autostart, which makes snapd start it at login.
+    autostart: notification-centerd.desktop
+    # It always runs, so without this snapd would put off updates. The old one keeps recording until
+    # the app, or the next login, starts the new one.
+    refresh-mode: ignore-running
     environment:
-      # The database goes in $SNAP_USER_DATA/notification-center, not ~/.local/state, so it follows
-      # the snap: snapd copies this folder to the new revision on a refresh, goes back to the old
-      # revision's copy on a revert, and deletes it when the snap is removed.
-      XDG_STATE_HOME: $SNAP_USER_DATA
+      # The database goes in $SNAP_USER_COMMON/notification-center, not ~/.local/state, so removing the
+      # snap deletes it. Not in $SNAP_USER_DATA: that is copied for each new revision, and what a daemon
+      # still running from the old one recorded after that would be lost.
+      XDG_STATE_HOME: $SNAP_USER_COMMON
 
   notification-center:
     command: usr/bin/notification-center
@@ -46,6 +48,9 @@ apps:
     environment:
       # The snap's own data first (icons, KDE Frameworks data), then the desktop's.
       XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
+      # Makes the app start the daemon, now and at login (qt/src/backend/daemon_launcher.hpp).
+      NCC_DAEMON_COMMAND: snap run $SNAP_INSTANCE_NAME.notification-centerd
+      NCC_AUTOSTART_FILE: $SNAP_USER_DATA/.config/autostart/notification-centerd.desktop
 
 parts:
   # Removing a snap first saves a snapshot of its data, which snapd keeps for a month. Leave the
@@ -56,7 +61,7 @@ parts:
       mkdir -p "${CRAFT_PART_INSTALL}/meta"
       cat > "${CRAFT_PART_INSTALL}/meta/snapshots.yaml" <<'SNAPSHOTS'
       exclude:
-        - $SNAP_USER_DATA/notification-center
+        - $SNAP_USER_COMMON/notification-center
       SNAPSHOTS
 
   server:

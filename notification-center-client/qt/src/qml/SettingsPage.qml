@@ -62,6 +62,25 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        visible: NotificationBackend.canStartAtLogin
+        title: i18nc("@title:group", "Background service")
+    }
+
+    FormCard.FormCard {
+        visible: NotificationBackend.canStartAtLogin
+
+        FormCard.FormSwitchDelegate {
+            text: i18nc("@option:check", "Start at login")
+            description: i18nc("@info", "Records notifications from when you log in, without opening a window. Turned off, it starts when you open this app.")
+            checked: NotificationCenterConfig.startAtLogin
+            onToggled: {
+                NotificationCenterConfig.startAtLogin = checked;
+                NotificationCenterConfig.save();
+            }
+        }
+    }
+
+    FormCard.FormHeader {
         title: i18nc("@title:group", "Window")
     }
 

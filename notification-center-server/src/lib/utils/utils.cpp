@@ -711,18 +711,18 @@ namespace nc::utils {
 
     // --- Instance lock ---
 
-    std::string recorded_holder(int fd) {
+    std::optional<pid_t> recorded_holder(int fd) {
         char buffer[32] = {};
         const ssize_t n = ::pread(fd, buffer, sizeof(buffer) - 1, 0);
         if (n <= 0) {
-            return "";
+            return std::nullopt;
         }
-        long pid = 0;
+        pid_t pid = 0;
         const auto [end, ec] = std::from_chars(buffer, buffer + n, pid);
         if (ec != std::errc() || end == buffer || pid <= 0) {
-            return "";
+            return std::nullopt;
         }
-        return " (pid " + std::to_string(pid) + ")";
+        return pid;
     }
 
     // --- Command line and startup ---
@@ -756,6 +756,10 @@ namespace nc::utils {
             }
             if (arg == "--config" && i + 1 < argc) {
                 options.config_path = argv[++i];
+                continue;
+            }
+            if (arg == "--replace") {
+                options.replace = true;
                 continue;
             }
             throw std::invalid_argument("unknown or incomplete argument: " + std::string(arg));

@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QFuture>
 #include <QGuiApplication>
+#include <QProcessEnvironment>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <KApplicationTrader>
@@ -26,6 +27,7 @@
 #include "backend/markup.hpp"
 #include "notification_center_client/client.hpp"
 #include "notification_center_client/socket_path.hpp"
+#include "notification_center_client/version.hpp"
 #include "notification_center_config.h"
 
 // File-local helpers (internal linkage). The functions here run on worker threads: they only
@@ -66,11 +68,17 @@ namespace {
     struct RefreshOutcome {
         std::uint64_t generation = 0;  // The backend's generation when the refresh started.
         bool ok = false;
-        QString version;  // Only fetched when (re)connecting.
+        bool unreachable = false;  // Failed because the daemon could not be reached.
+        QString version;           // Only fetched when (re)connecting.
         QString error;
         std::vector<ncc::NotificationPage> pages;  // One per query, in order.
         std::vector<ncc::App> apps;                // Only fetched when asked for.
     };
+
+    void fail(RefreshOutcome& outcome, const ncc::Error& error) {
+        outcome.unreachable = error.kind == ncc::ErrorKind::kConnection;
+        outcome.error = QString::fromStdString(error.message);
+    }
 
     RefreshOutcome fetch(const std::string& socket_path, std::uint64_t generation, bool want_version, bool want_apps,
                          const std::vector<Query>& queries) {
@@ -81,7 +89,7 @@ namespace {
         if (want_version) {
             const auto ping = client.ping();
             if (!ping.is_ok()) {
-                outcome.error = QString::fromStdString(ping.get_error().message);
+                fail(outcome, ping.get_error());
                 return outcome;
             }
             outcome.version = QString::fromStdString(ping.get_ok().version);
@@ -91,7 +99,7 @@ namespace {
                                   ? client.list_app_notifications(*query.app, query.filter, query.offset, query.limit)
                                   : client.list_notifications(query.filter, query.offset, query.limit);
             if (!page.is_ok()) {
-                outcome.error = QString::fromStdString(page.get_error().message);
+                fail(outcome, page.get_error());
                 return outcome;
             }
             outcome.pages.push_back(page.get_ok());
@@ -99,7 +107,7 @@ namespace {
         if (want_apps) {
             const auto apps = client.list_apps();
             if (!apps.is_ok()) {
-                outcome.error = QString::fromStdString(apps.get_error().message);
+                fail(outcome, apps.get_error());
                 return outcome;
             }
             outcome.apps = apps.get_ok();
@@ -165,6 +173,7 @@ namespace {
 
 ncc::app::NotificationBackend::NotificationBackend(QObject* parent)
     : QObject(parent),
+      launcher(QProcessEnvironment::systemEnvironment()),
       browser_section(QStringLiteral("live"), QString(), this),
       apps_model(this),
       page(0),
@@ -212,6 +221,10 @@ QString ncc::app::NotificationBackend::error_message() const {
 
 QString ncc::app::NotificationBackend::socket_path() const {
     return path;
+}
+
+bool ncc::app::NotificationBackend::can_start_at_login() const {
+    return launcher.can_start_at_login();
 }
 
 QQmlListProperty<ncc::app::NotificationSection> ncc::app::NotificationBackend::overview() {
@@ -302,6 +315,9 @@ void ncc::app::NotificationBackend::clear_lists() {
 void ncc::app::NotificationBackend::apply_settings() {
     const NotificationCenterConfig* config = NotificationCenterConfig::self();
     poll_timer.setInterval(std::chrono::seconds(config->refreshInterval()));
+    if (const QString failure = launcher.set_start_at_login(config->startAtLogin()); !failure.isEmpty()) {
+        qWarning("Cannot change whether notification-centerd starts at login: %s", qUtf8Printable(failure));
+    }
 
     QString new_path;
     QString resolve_error;
@@ -327,6 +343,15 @@ void ncc::app::NotificationBackend::apply_settings() {
         Q_EMIT statusChanged();
     }
     refresh();
+}
+
+bool ncc::app::NotificationBackend::start_daemon(bool unreachable) {
+    // The daemon we start listens on the default socket, not on one named in the settings.
+    if (!unreachable || !NotificationCenterConfig::self()->socketPath().isEmpty() || !launcher.start()) {
+        return false;
+    }
+    QTimer::singleShot(std::chrono::seconds(1), this, &NotificationBackend::refresh);  // Sooner than the poll.
+    return true;
 }
 
 void ncc::app::NotificationBackend::refresh() {
@@ -421,13 +446,19 @@ void ncc::app::NotificationBackend::refresh() {
 
             const QString new_version =
                 outcome.ok ? (outcome.version.isEmpty() ? version : outcome.version) : QString();
-            if (outcome.ok == is_connected && new_version == version && outcome.error == error) {
+            const QString new_error =
+                start_daemon(outcome.unreachable) ? i18nc("@info", "Starting the background service…") : outcome.error;
+            if (outcome.ok == is_connected && new_version == version && new_error == error) {
                 return;  // Nothing changed: don't make QML re-evaluate bindings every poll.
             }
             is_connected = outcome.ok;
             version = new_version;
-            error = outcome.error;
+            error = new_error;
             Q_EMIT statusChanged();
+            if (is_connected && version != QString::fromStdString(std::string(ncc::version())) &&
+                NotificationCenterConfig::self()->socketPath().isEmpty()) {
+                launcher.replace();  // The next refreshes fail until the new daemon is up.
+            }
         });
 }
 
