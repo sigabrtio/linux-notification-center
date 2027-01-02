@@ -454,7 +454,8 @@ sends to the journal) and exits cleanly on SIGTERM or Ctrl-C.
 2. Parse `--db`, `--socket` and `--config`; fill in the defaults. Read the configuration file; an
    invalid one stops the daemon with an error.
 3. Create the database directory if needed (mode `0700`).
-4. Take the **instance lock** (`<db>.lock`). If another daemon holds it, exit with
+4. With `--replace`, stop the daemon that holds the instance lock, if any (SIGTERM, then wait up to 10 s).
+   Take the **instance lock** (`<db>.lock`). If another daemon holds it, exit with
    `another notification-centerd (pid N) is already running`.
 5. Make the database file private (`0600`) and open it: `PRAGMA journal_mode = WAL`, then the
    schema, then pending migrations.
@@ -557,7 +558,7 @@ journalctl --user -u notification-centerd -f
 | `desktop_file_test` | Finding an app's name: search order, groups and translations, missing files, unsafe ids. |
 | `notification_listener_test` | End to end on a **private `dbus-daemon`**: a fake notification server answers `Notify` and emits `NotificationClosed`. The listener must store exactly the accepted notifications with their identity, every argument and hints of every D-Bus shape; update a replaced one in place; and set the status each close reason stands for. Portal calls are stored under the app's name and untouched by closes. Losing the bus is reported. |
 | `notification_server_test` | End to end from the bus to the HTTP API over a temporary Unix socket: every field, status sets and history, creation-time ranges, paging with `X-Total-Count`, dismissing (404 for unknown ids) and closing the popup (the server's reason-3 answer leaves it `DISMISSED`), bulk dismissing up to a cutoff, the apps list and one app's notifications by URL-encoded name (and app-scoped dismiss and delete), never closing another login's popups, `409` for a stale `updated_at`, batch updates, deleting by status, error responses, socket permissions, refusing a second instance, replacing a stale socket, never overwriting a regular file. |
-| `instance_lock_test` | Exclusivity within and across processes, release on destruction and after a simulated crash. |
+| `instance_lock_test` | Exclusivity within and across processes, release on destruction and after a simulated crash, stopping the holder (never a leftover pid). |
 | `version_test`, `cgrapht_smoke_test` | Build sanity checks. |
 
 The bus tests start their own `dbus-daemon` and never touch your real session; they are skipped

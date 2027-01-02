@@ -1,0 +1,126 @@
+# Releases a new version after every merge to main, with release-please:
+#   1. It works out the version from the commits since the last release, and opens a pull request that
+#      updates the version numbers and CHANGELOG.md.
+#   2. This workflow runs the required checks on that pull request, and merges it once they pass.
+#   3. release-please tags the merge and publishes the GitHub release.
+#   4. The Snap workflow builds the snap and attaches it to the release, some 20 minutes later.
+# See "Releases" in the README. If a run fails, fix the cause and run it again from the Actions tab:
+# it carries on from where the last one stopped ("always-update" in release-please-config.json is what
+# makes it pick up a release pull request that is already open).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: write        # Start the checks.
+  contents: write       # Push the release branch, merge it, tag.
+  issues: write         # release-please's labels.
+  pull-requests: write
+
+jobs:
+  release:
+    name: Release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # One at a time. A merge during a release waits, then gets a release of its own. Not for the whole
+    # workflow: the next release need not wait for this one's snap.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    outputs:
+      tags: ${{ steps.tags.outputs.tags }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Open the release pull request
+        id: open
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc  # v5.0.4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # GitHub does not start workflows for what GITHUB_TOKEN does, so the pull request's checks would
+      # never run and the ruleset on main would block it. Starting them by hand is allowed.
+      - name: Run the checks and merge
+        id: merge
+        if: steps.open.outputs.pr
+        env:
+          PR: ${{ fromJSON(steps.open.outputs.pr || '{}').number }}
+        run: |
+          set -euo pipefail
+          branch=$(gh pr view "$PR" --json headRefName --jq .headRefName)
+          sha=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)
+          workflows=(tests.yml format.yml pr-title.yml)
+          for workflow in "${workflows[@]}"; do
+            gh workflow run "$workflow" --ref "$branch"
+          done
+
+          echo "Waiting for the checks on $sha (pull request $PR)"
+          deadline=$((SECONDS + 45 * 60))
+          for workflow in "${workflows[@]}"; do
+            while true; do
+              # The newest run for this commit; none for the first few seconds.
+              result=$(gh run list --workflow "$workflow" --commit "$sha" --event workflow_dispatch --limit 1 \
+                --json status,conclusion --jq '.[0] // {} | "\(.status) \(.conclusion)"')
+              case "$result" in
+                "completed success") echo "$workflow passed"; break ;;
+                completed*) echo "::error::$workflow on the release pull request: $result"; exit 1 ;;
+              esac
+              if ((SECONDS > deadline)); then
+                echo "::error::Timed out waiting for $workflow"; exit 1
+              fi
+              sleep 15
+            done
+          done
+
+          # Another merge meanwhile is not in this pull request's changelog. Its own run, which is
+          # waiting for this one, updates the pull request and releases both.
+          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "::notice::main has moved on; leaving the release to the next run"
+            exit 0
+          fi
+          gh pr merge "$PR" --squash --delete-branch --match-head-commit "$sha"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        id: publish
+        if: steps.merge.outputs.merged == 'true'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc  # v5.0.4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          skip-github-pull-request: true
+
+      - name: Check that it was published
+        if: steps.merge.outputs.merged == 'true' && steps.publish.outputs.release_created != 'true'
+        run: |
+          echo "::error::The release pull request was merged, but no release was published. Run this workflow again."
+          exit 1
+
+      # Usually one. The first step also publishes a release that an earlier run merged but did not.
+      - name: List what was published
+        id: tags
+        env:
+          EARLIER: ${{ steps.open.outputs.tag_name }}
+          NEW: ${{ steps.publish.outputs.tag_name }}
+        run: |
+          tags=$(jq -cn '[env.EARLIER, env.NEW] | map(select(. != null and . != ""))')
+          echo "tags=$tags" | tee -a "$GITHUB_OUTPUT"
+
+  # Called from here because GitHub does not start workflows for a release that GITHUB_TOKEN publishes.
+  snap:
+    name: Snap
+    needs: release
+    if: needs.release.outputs.tags != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.release.outputs.tags) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/snap.yml
+    with:
+      tag: ${{ matrix.tag }}

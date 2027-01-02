@@ -165,8 +165,8 @@ namespace nc::utils {
 
     // --- Instance lock ---
 
-    // " (pid 1234)" if the lock file holds a pid, else "". Only used for the error message.
-    std::string recorded_holder(int fd);
+    // The pid written in the lock file; nullopt if there is none.
+    std::optional<pid_t> recorded_holder(int fd);
 
     // --- Command line and startup ---
 
@@ -174,16 +174,18 @@ namespace nc::utils {
         std::string db_path;
         std::string socket_path;
         std::string config_path;  // Empty: the default one, if it exists.
+        bool replace = false;     // Stop the daemon that uses the database, if any, and take over.
     };
 
     constexpr std::string_view kUsage =
-        "Usage: notification-centerd [--db PATH] [--socket PATH] [--config PATH]\n"
+        "Usage: notification-centerd [--db PATH] [--socket PATH] [--config PATH] [--replace]\n"
         "\n"
         "  --db PATH      SQLite database (default: $XDG_STATE_HOME/notification-center/notifications.db,\n"
         "                 or ~/.local/state/notification-center/notifications.db)\n"
         "  --socket PATH  Unix socket for the API (default: $XDG_RUNTIME_DIR/notification-center.sock)\n"
         "  --config PATH  Which sources to record (default: $XDG_CONFIG_HOME/notification-center/config.json,\n"
         "                 or ~/.config/notification-center/config.json, if it exists)\n"
+        "  --replace      Stop the notification-centerd that uses the database, if any, and take over\n"
         "  --version      Print the version and exit\n"
         "  --help         Print this help and exit\n";
 

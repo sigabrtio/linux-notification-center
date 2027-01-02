@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -48,6 +49,9 @@ int main(int argc, char** argv) {
         ensure_parent_directory(options.db_path);
         // One daemon per database: a second one would record every notification again. Taken before
         // anything else is opened, and held until main returns (destroyed after the server and db).
+        if (options.replace) {
+            nc::InstanceLock::stop_holder(options.db_path + ".lock", std::chrono::seconds(10));
+        }
         nc::InstanceLock instance_lock(options.db_path + ".lock");
 
         ensure_private_file(options.db_path);

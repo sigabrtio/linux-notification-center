@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <string>
 
 namespace nc {
@@ -29,6 +30,11 @@ namespace nc {
         InstanceLock& operator=(const InstanceLock&) = delete;
 
         const std::string& lock_path() const;
+
+        // Asks the process holding the lock at path to stop (SIGTERM) and waits until the lock is
+        // free. Does nothing if no process holds it. Throws std::runtime_error if the holder cannot be
+        // stopped or still holds the lock after timeout.
+        static void stop_holder(const std::string& path, std::chrono::milliseconds timeout);
     };
 
 }

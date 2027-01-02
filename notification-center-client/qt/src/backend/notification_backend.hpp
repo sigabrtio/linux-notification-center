@@ -14,6 +14,7 @@
 #include <QtQml/QQmlListProperty>
 
 #include "apps_model.hpp"
+#include "daemon_launcher.hpp"
 #include "notification_section.hpp"
 
 namespace ncc::app {
@@ -37,6 +38,9 @@ namespace ncc::app {
     // Calls into the client library block, so they run on Qt's thread pool and their results
     // come back to the UI thread as model and property changes; the UI never waits on the socket.
     //
+    // In the snap it also starts the daemon when it is not running, and replaces one left over from
+    // another version (DaemonLauncher), unless the settings name another socket.
+    //
     // Names QML sees (properties, signals, invokables) are camelCase, as QML expects.
     class NotificationBackend : public QObject {
         Q_OBJECT
@@ -47,6 +51,8 @@ namespace ncc::app {
         Q_PROPERTY(QString serverVersion READ server_version NOTIFY statusChanged)
         Q_PROPERTY(QString errorMessage READ error_message NOTIFY statusChanged)
         Q_PROPERTY(QString socketPath READ socket_path NOTIFY statusChanged)
+        // Whether the app is what starts the daemon at login, so the setting for it applies.
+        Q_PROPERTY(bool canStartAtLogin READ can_start_at_login CONSTANT)
         // Live; expired today, yesterday, older; dismissed today, yesterday, older.
         Q_PROPERTY(QQmlListProperty<ncc::app::NotificationSection> overview READ overview CONSTANT)
         Q_PROPERTY(int overviewRows READ overview_rows CONSTANT)
@@ -71,6 +77,7 @@ namespace ncc::app {
         };
 
         QTimer poll_timer;
+        DaemonLauncher launcher;
         QList<NotificationSection*> overview_sections;  // Children of this object.
         NotificationSection browser_section;
         AppsModel apps_model;
@@ -103,6 +110,9 @@ namespace ncc::app {
 
         // Re-reads NotificationCenterConfig: socket path and refresh interval.
         void apply_settings();
+        // After a failed refresh: starts the daemon if it can't be reached and is ours to start.
+        // Returns whether it did.
+        bool start_daemon(bool unreachable);
         // Empties all lists (while disconnected their contents are unknown).
         void clear_lists();
         // Recomputes the per-category totals and newest creation times from the overview.
@@ -132,6 +142,7 @@ namespace ncc::app {
         QString server_version() const;
         QString error_message() const;
         QString socket_path() const;
+        bool can_start_at_login() const;
         QQmlListProperty<NotificationSection> overview();
         int overview_rows() const;
         NotificationSection* browser();

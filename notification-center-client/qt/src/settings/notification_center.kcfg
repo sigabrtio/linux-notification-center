@@ -13,6 +13,10 @@
             <label>Closing the window keeps the app running in the system tray.</label>
             <default>true</default>
         </entry>
+        <entry name="StartAtLogin" type="Bool">
+            <label>Start notification-centerd at login, where the app is what starts it (the snap).</label>
+            <default>true</default>
+        </entry>
         <entry name="RefreshInterval" type="Int">
             <label>Seconds between refreshes.</label>
             <default>3</default>

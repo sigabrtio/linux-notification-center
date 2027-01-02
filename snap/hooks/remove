@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs as root when the snap is removed. Stops the daemon and the app in every user's session: snapd does
+# that only for "snap remove --terminate", so without this the daemon would go on reading notifications.
+# The app goes too, as it starts the daemon again when it stops.
+
+# The processes of the snap's two apps, by the scope "snap run" puts each of them in. (Not this hook's own.)
+running() {
+    grep -lE "/snap\.${SNAP_INSTANCE_NAME}\.notification-centerd?-[^/]*\.scope$" /proc/[0-9]*/cgroup 2>/dev/null |
+        cut -d/ -f3
+}
+
+signal=TERM
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    pids=$(running)
+    [ -n "$pids" ] || exit 0
+    # Still there after 4 seconds: no longer ask.
+    [ "$attempt" -le 8 ] || signal=KILL
+    # Unquoted on purpose: one argument per process. One that is gone by now is fine.
+    kill -s "$signal" $pids 2>/dev/null
+    sleep 0.5
+done
+exit 0  # Never stand in the way of the removal.

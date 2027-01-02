@@ -1,0 +1,42 @@
+# Checks that a pull request's title is a conventional commit, such as "feat(server): Add X" or
+# "fix: Correct Y". Pull requests are squash-merged, so the title becomes the commit message on main, from
+# which the Release workflow works out the next version and the changelog (see "Releases" in the README).
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  workflow_dispatch:  # Release runs it on its own pull request, whose title it writes itself.
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  pull-requests: read
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@b0fd9c20aede61f407aa35cbbc880859a51ceac5  # v6.1.5
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # The types in release-please-config.json.
+          types: |
+            feat
+            fix
+            perf
+            revert
+            refactor
+            docs
+            build
+            ci
+            test
+            style
+            chore
+          requireScope: false

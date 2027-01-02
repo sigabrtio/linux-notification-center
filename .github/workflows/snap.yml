@@ -1,0 +1,73 @@
+# Builds the x86_64 snap of a released version and attaches it to its GitHub release. The Release
+# workflow calls this for every release. To build one again, for example after a failure, run it from
+# the Actions tab with the release's tag; it replaces the file.
+name: Snap
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag, such as v0.2.0
+        type: string
+        required: true
+
+concurrency:
+  group: snap-${{ inputs.tag }}
+
+permissions:
+  contents: write  # Attach the snap to the release.
+
+jobs:
+  amd64:
+    name: Build x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0  # snapcraft clones this checkout (source-type: git).
+          persist-credentials: false
+
+      # snapcraft builds in an LXD container of the snap's base (core26).
+      - uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee  # v1
+        with:
+          channel: 6/stable
+
+      - name: Build
+        run: |
+          sudo snap install snapcraft --classic --channel=latest/stable
+          snapcraft pack --verbosity=verbose
+
+      # It installs, is the version released, and both programs start, so their libraries are all there.
+      # Started directly: `snap run` needs a login session, which the runner does not have.
+      - name: Check
+        run: |
+          set -euo pipefail
+          snap="linux-notification-center_${TAG#v}_amd64.snap"
+          ls -l ./*.snap
+          sudo snap install --classic --dangerous "./$snap"
+          bin=/snap/linux-notification-center/current/usr/bin
+          version=$("$bin/notification-centerd" --version)
+          echo "$version"
+          [ "$version" = "notification-centerd ${TAG#v}" ]
+          # The app runs until it is stopped: 124 is timeout's "still running".
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus-daemon
+          code=0
+          QT_QPA_PLATFORM=offscreen timeout 15 dbus-run-session -- "$bin/notification-center" || code=$?
+          [ "$code" = 124 ]
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          snap="linux-notification-center_${TAG#v}_amd64.snap"
+          sha256sum "$snap" > "$snap.sha256"
+          gh release upload "$TAG" "$snap" "$snap.sha256" --clobber --repo "$GITHUB_REPOSITORY"
