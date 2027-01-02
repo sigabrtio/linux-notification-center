@@ -20,7 +20,7 @@ The app and its background service come as one snap, for x86_64. It is not in th
 
 <!-- x-release-please-start-version -->
 ```bash
-sudo snap install --classic --dangerous ./linux-notification-center_0.1.0_amd64.snap
+sudo snap install --classic --dangerous ./linux-notification-center_0.2.0_amd64.snap
 ```
 <!-- x-release-please-end -->
 
