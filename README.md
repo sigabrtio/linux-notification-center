@@ -14,12 +14,15 @@ It is made and tested for **KDE Plasma**. See [Known limitations](#known-limitat
 
 ## Install
 
-The app and its background service come as one snap. It is not in the Snap Store yet, so
-[build it](#build-the-snap) first, then install the file:
+The app and its background service come as one snap, for x86_64. It is not in the Snap Store yet: download the
+`.snap` file from the [latest release](https://github.com/sigabrtio/linux-notification-center/releases/latest), or
+[build it](#build-the-snap), then install it from the folder it is in:
 
+<!-- x-release-please-start-version -->
 ```bash
 sudo snap install --classic --dangerous ./linux-notification-center_0.1.0_amd64.snap
 ```
+<!-- x-release-please-end -->
 
 `--dangerous` is needed for any snap that does not come from the store. `--classic` gives the snap
 the same access as an ordinary program: recording notifications means watching the session bus, which
@@ -86,6 +89,30 @@ after a new commit the parts that changed must be cleaned first:
 snapcraft clean client server
 snapcraft pack
 ```
+
+## Releases
+
+Every merge to `main` releases a new version, with a tag, a GitHub release and an entry in `CHANGELOG.md`.
+The **pull request's title** decides which number goes up, so it must be a
+[conventional commit](https://www.conventionalcommits.org), and a check enforces that:
+
+| Title | Version | Example |
+|---|---|---|
+| `feat: ...` | minor | 1.2.3 → 1.3.0 |
+| `fix: ...`, and any other type: `perf`, `revert`, `refactor`, `docs`, `build`, `ci`, `test`, `style`, `chore` | patch | 1.2.3 → 1.2.4 |
+| Any type with `!`, such as `feat!: ...` | major | 1.2.3 → 2.0.0 |
+
+A scope is optional: `feat(server): ...`. Pull requests must be **squash-merged**, which makes the title the
+commit message on `main`. With an ordinary merge commit, the messages of the pull request's commits count
+too, and a `!` in the title is missed, so nothing is released.
+
+The [Release workflow](.github/workflows/release.yml) does this with
+[release-please](https://github.com/googleapis/release-please): it opens a pull request with the new version,
+merges it once the checks pass, and publishes. The [Snap workflow](.github/workflows/snap.yml) then builds the
+x86_64 snap and attaches it to the release, with its SHA-256 checksum, some 20 minutes later.
+
+Don't edit the version by hand: every place it is written is marked `x-release-please` and listed in
+`release-please-config.json`.
 
 ## Known limitations
 

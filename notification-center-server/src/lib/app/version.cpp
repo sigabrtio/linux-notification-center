@@ -5,7 +5,7 @@
 namespace nc {
 
     std::string_view version() {
-        return "0.1.0";
+        return "0.1.0";  // x-release-please-version
     }
 
     std::string_view sqlite_version() {
