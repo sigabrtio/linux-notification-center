@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/sigabrtio/linux-notification-center/compare/v0.2.0...v0.2.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **release:** Report the release checks so main accepts them ([#7](https://github.com/sigabrtio/linux-notification-center/issues/7)) ([ce38755](https://github.com/sigabrtio/linux-notification-center/commit/ce387550ddc875656b04bb1723c1e6d7603ce962))
+
 ## [0.2.0](https://github.com/sigabrtio/linux-notification-center/compare/v0.1.0...v0.2.0) (2027-01-02)
 
 
