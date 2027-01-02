@@ -9,7 +9,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(notification_center_client
-    VERSION 0.1.0  # x-release-please-version
+    VERSION 0.2.0  # x-release-please-version
     DESCRIPTION "Clients for notification-centerd"
     LANGUAGES CXX)
 

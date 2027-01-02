@@ -1,6 +1,6 @@
 module(
     name = "notification_center",
-    version = "0.1.0",  # x-release-please-version
+    version = "0.2.0",  # x-release-please-version
 )
 
 bazel_dep(name = "rules_cc", version = "0.2.31")
